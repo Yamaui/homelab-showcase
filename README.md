@@ -1,83 +1,122 @@
-# Homelab Ansible
+# Homelab as Code
 
-Bereitet Maschinen vor ("Fähigkeiten"), installiert aber keine fertigen Anwendungen.
+Mein privates Homelab, vollständig mit **Ansible** beschrieben und über **Semaphore** ausgerollt:
+ein Proxmox-Cluster mit rund einem Dutzend VMs und LXC-Containern, Monitoring, eigenem Git-Server mit CI,
+abgesichertem Zugang aus dem Internet und einer nächtlichen Prüfung, ob die Maschinen noch dem Code entsprechen.
 
-## Einmalig auf dem Controller
+> *English:* My personal homelab as code – Proxmox cluster, Ansible + Semaphore, Prometheus/Grafana,
+> Tailscale, self-hosted Gitea with CI, nightly drift detection. This is an automatically sanitized
+> copy of my private repository.
 
-```bash
-cd ~/homelab-ansible
-ansible-galaxy collection install -r requirements.yml --upgrade   # Erweiterungen
+---
+
+## Architektur
+
+```mermaid
+flowchart LR
+    Internet((Internet)) --> VPS
+
+    subgraph VPS["VPS (Debian 13)"]
+        Caddy["Caddy<br/>HTTPS, Subdomains"]
+        NFT["nftables<br/>UDP-Weiterleitung"]
+    end
+
+    VPS -- "Tailscale<br/>(Tags + Grants)" --> Dienste
+
+    subgraph Homelab["Proxmox-Cluster"]
+        Dienste["Öffentliche Dienste<br/>Vaultwarden · Grafana · Game-Server"]
+        Intern["Interne Dienste<br/>Gitea · AdGuard · Prometheus · PV-Logger"]
+        Controller["Controller<br/>Ansible · Semaphore"]
+    end
+
+    Controller -- "SSH (Ansible)" --> Dienste
+    Controller -- "SSH (Ansible)" --> Intern
+    Controller -- "nur über Tailscale" --> VPS
 ```
 
-Geheimnisse (erst nötig für Backups/Datenbank-Passwörter):
-```bash
-openssl rand -base64 32 > ~/.vault_pass && chmod 600 ~/.vault_pass
-cp inventory/group_vars/all/vault.yml.example inventory/group_vars/all/vault.yml
-ansible-vault encrypt inventory/group_vars/all/vault.yml
-# in ansible.cfg unter [defaults]:  vault_password_file = ~/.vault_pass
-```
-
-## Playbooks
-
-| Playbook | Zweck |
+| Ebene | Umsetzung |
 |---|---|
-| `playbooks/bootstrap.yml` | **Erster Lauf** auf einer neuen Maschine (als root): Benutzer, SSH-Key, sudo |
-| `playbooks/site.yml` | **Alle weiteren Läufe**: Proxmox-Nodes, Basis, Fähigkeiten |
+| Virtualisierung | Proxmox VE (Cluster), VMs aus Cloud-Init-Vorlage, LXC für kleine Dienste |
+| Konfiguration | Ansible (28 Rollen), Semaphore als Oberfläche, Vault für Geheimnisse |
+| Netz | Tailscale mit Tags/Grants (Least Privilege), Subnet-Router, AdGuard Home als DNS für Heimnetz und Tailnet |
+| Eingang aus dem Internet | VPS mit Caddy (HTTPS je Subdomain) und nftables (Spiele-UDP), Verwaltung des VPS nur über Tailscale |
+| Monitoring | Prometheus, Grafana, node_exporter, Proxmox-Exporter, Blackbox (Erreichbarkeit von außen, Zertifikate) |
+| Code & CI | Gitea (nur intern), Gitea Actions mit eigenem Runner: Syntax-Check + ansible-lint bei jedem Push |
+| Betrieb | Nächtliche Drift-Prüfung (`--check --diff`), Deploy-Keys nur lesend, automatische Bereinigung dieses Showcases |
 
-## Rollen
+---
 
-| Rolle | Gruppe im Inventar | Inhalt |
-|---|---|---|
-| `proxmox_base` | `proxmox_nodes` | No-Subscription-Repo, Basispakete, node_exporter, ZFS-RAM-Grenze |
-| `proxmox_firewall` | `proxmox_nodes` | Datacenter-Firewall (cluster.fw) |
-| `common` | alle Gäste | Updates, Pakete, Benutzer, sudo, Locale, Zeit, QEMU-Agent (VMs) |
-| `hardening` | alle Gäste | SSH, Sicherheitsupdates, Log-Größe, sysctl (VMs), fail2ban (`public`) |
-| `firewall` | alle Gäste | Proxmox-Firewall pro Gast + UFW (VMs); Ports kommen automatisch aus den Gruppen |
-| `monitoring_agent` | alle Gäste | node_exporter (9100) + Ordner für eigene Metriken |
-| `steamcmd` | `gameservers` | i386, steamcmd, Benutzer `steam`, `/srv/games` |
-| `python_dev` | `python_dev` | Python, venv, pipx (uv, ruff), Build-Werkzeuge |
-| `java` | `java` | Eclipse Temurin, mehrere Versionen parallel (`java_versions`), Standard + JAVA_HOME |
-| `database_postgres` | `databases` | PostgreSQL 17 (de_DE.UTF-8), Exporter (9187), tägliche Dumps |
-| `docker` | `docker_hosts` | Docker CE, Compose, Log-Begrenzung, optional cAdvisor (8080) |
-| `webserver` | `webservers` | Caddy, Seiten über `webserver_sites` |
-| `gpu_nvidia` | `gpu_hosts` | non-free, Header, DKMS, nouveau gesperrt – **ohne Treiber** |
-| `gmod` | `gmod` | Garry's-Mod-Server (TTT), systemd + Update-Timer, Game-Panel-Lesezugang (siehe docs/gmod.md) |
-| `tailscale` | `tailscale` | Tailscale-Client, Anmeldung per Vault-Schlüssel, Tags/Subnet-Router aus host_vars (siehe docs/tailscale.md) |
-| `backup_client` | `backup_clients` | restic + täglicher Timer (aktiv sobald `restic_repository` gesetzt) |
-| `log_shipper` | `log_shippers` | Grafana Alloy → Loki (aktiv sobald `loki_url` gesetzt) |
-| `prometheus_targets` | `monitoring` | Ziel-Listen für Prometheus aus dem Inventar (file_sd) |
-| `debian_nonfree`, `pve_file` | – | Hilfsrollen |
+## Arbeitsablauf
 
-### Automatische Firewall-Freigaben
-| Gruppe | Ports (aus dem Heimnetz) |
-|---|---|
-| `databases` | 5432, 9187 |
-| `webservers` | 80, 443 |
-| `docker_hosts` | 8080 |
-
-Weitere Ports pro Maschine: `firewall_allow` in `host_vars/<name>.yml`.
-
-## Neue Maschine einrichten
-
-1. In Proxmox anlegen (Debian 13, ID = letzte IP-Stelle, DNS 192.168.1.1)
-2. In `inventory/hosts.yml` eintragen: Standort-Gruppe mit IP + gewünschte Fähigkeits-Gruppen
-3. `inventory/host_vars/<name>.yml` mit `proxmox_vmid` anlegen (Vorlage: `_beispiel.yml.example`)
-4. Ausführen:
-```bash
-ansible-playbook playbooks/bootstrap.yml --limit <host>
-ansible-playbook playbooks/site.yml --limit <host> --check --diff   # Probelauf
-ansible-playbook playbooks/site.yml --limit <host>
-git add . && git commit -m "<host> hinzugefügt"
+```mermaid
+flowchart LR
+    A["Änderung<br/>am Controller"] --> B["git push<br/>→ Gitea"]
+    B --> C{"Gitea Actions<br/>Syntax + ansible-lint"}
+    C -- "✗" --> A
+    C -- "✓" --> D["Semaphore<br/>Ausrollen"]
+    D --> E["Nachts<br/>Drift-Prüfung"]
+    E -- "Abweichung" --> A
+    B --> F["Showcase-Job<br/>bereinigt → GitHub"]
 ```
 
-Nur einen Teil ausführen: `--tags docker` (Tags: proxmox, base, steamcmd, python, java, postgres,
-docker, webserver, gpu, vpn, backup, logs, monitoring).
+Semaphore holt den Code ausschließlich aus Gitea (Deploy-Key, nur lesen). Was nicht gepusht ist, wird nicht ausgerollt.
 
-**Hinweise**
-- Nach `hardening` ist **kein root-Login per SSH** mehr möglich.
-- Docker in LXC: `pct set <ID> --features nesting=1,keyctl=1`.
-- VPN in LXC braucht `/dev/net/tun` (die Rolle zeigt die nötigen Zeilen an).
-- Docker umgeht UFW bei veröffentlichten Ports – in VMs Ports bewusst nur an 127.0.0.1 binden
-  oder über die Proxmox-Firewall regeln.
-- Ein Probelauf (`--check`) auf einer **ganz neuen** Maschine kann bei Diensten meckern,
-  die erst durch die Installation entstehen. Das ist normal.
+---
+
+## Was dieses Repo zeigt
+
+**Infrastruktur und Automatisierung**
+- Neue Maschine in wenigen Schritten: Skript fragt Name, Rolle, Größe, Tailscale-Tags ab → Inventar → VM aus Vorlage → Bootstrap → Ausrollen
+- Rollen sind idempotent – ein Lauf im Check-Modus meldet auf allen Hosts `changed=0`; jede Abweichung ist echte Drift
+- Firewall-Regeln ergeben sich aus den Gruppen eines Hosts (UFW + Proxmox-Firewall)
+
+**Sicherheit**
+- SSH zum VPS nur über Tailscale; öffentlich sind nur 80/443 und der Spiele-Port
+- Tailscale-Policy mit Tags und Grants, inklusive Tests (`deny` für alles, was nicht gebraucht wird)
+- Geheimnisse in Ansible Vault oder einmalig auf dem Zielhost erzeugt; nie im Repo, nie in der CI
+- Nur-Lese-Zugänge wo möglich: Proxmox-API (`PVEAuditor`), Datenbank (`pg_read_all_data`), SFTP (`internal-sftp -R`), Deploy-Keys
+
+**Monitoring und Daten**
+- Prometheus findet neue Hosts automatisch über das Inventar (file_sd)
+- Blackbox-Prüfung der öffentlichen Seiten auf dem echten Weg von außen (DNS → VPS → Caddy → Tailnet)
+- PV-Anlage und Wallbox: eigener Logger (Python) in TimescaleDB, Wetter mit Prognose, Grafana-Dashboard als Code
+
+**Eigenentwicklung**
+- Web-Panel für Spieleserver (Python/FastAPI, separates Repo): Status, Spieler, Mods, Logs, Hardware über SSH/SFTP (nur lesend), A2S und RCON
+
+---
+
+## Aufbau
+
+```
+playbooks/
+  site.yml          alle Maschinen (Proxmox-Nodes, Basis, Dienste)
+  bootstrap.yml     erster Lauf auf einer neuen Maschine
+  vm-anlegen.yml    VM aus Cloud-Init-Vorlage klonen
+roles/              eine Rolle pro Fähigkeit bzw. Dienst
+docs/               Betriebsdoku je Dienst
+.gitea/workflows/   CI (Syntax-Check, ansible-lint)
+```
+
+### Rollen
+
+| Bereich | Rollen |
+|---|---|
+| Proxmox | `proxmox_base`, `proxmox_firewall` |
+| Grundlage aller Gäste | `common`, `hardening`, `firewall`, `monitoring_agent`, `debian_nonfree` |
+| Netz | `tailscale`, `edge` (Caddy + nftables auf dem VPS), `adguard` |
+| Monitoring | `prometheus`, `prometheus_targets`, `grafana` |
+| Code & CI | `gitea`, `gitea_runner` |
+| Dienste | `vaultwarden`, `pv_logger`, `gmod`, `steamcmd`, `game_panel`, `webserver` |
+| Bausteine | `docker`, `database_postgres`, `python_dev`, `java`, `gpu_nvidia` |
+| In Vorbereitung | `backup_client` (restic), `log_shipper` (Alloy → Loki) |
+
+---
+
+## Hinweise
+
+- **Bereinigte Fassung:** Dieses Repo wird bei jedem Push automatisch aus meinem privaten Repo erzeugt.
+  Inventar, Host-Dateien und Vault fehlen; interne Adressen, Domains und Namen sind ersetzt
+  (`192.168.1.x`, `example.org`, `admin`). Das Bereinigungsskript bricht ab, wenn danach noch Internes übrig ist.
+- Lauffähig ist es deshalb nicht ohne eigenes Inventar – es geht ums Zeigen, nicht ums Nachbauen.
+- Kommentare und Task-Namen sind auf Deutsch.
