@@ -1,0 +1,19 @@
+---
+# Immich (Fotos/Videos) per Docker Compose. Ablauf: docs/immich.md
+# Version fest - Updates bewusst: Release-Notes lesen, Nummer hier erhoehen, ausrollen.
+# Die Image-Tags von Postgres und Valkey stammen aus der docker-compose.yml dieses Releases.
+immich_version: v3.4.2
+immich_postgres_image: >-
+  ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+immich_valkey_image: >-
+  docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+
+immich_dir: /opt/immich                 # Compose, .env, DB-Passwort
+immich_port: 2283                       # Heimnetz/Tailnet - Caddy auf dem VPS leitet hierhin
+immich_timezone: Europe/Berlin
+
+# Datenplatte = zweite VM-Platte (scsi1). Wird einmalig mit ext4 formatiert, wenn sie leer ist.
+immich_data_disk: /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1
+immich_data_mount: /srv/immich
+immich_upload_location: "{{ immich_data_mount }}/library"    # Fotos, Vorschaubilder, DB-Dumps
+immich_db_location: "{{ immich_data_mount }}/postgres"

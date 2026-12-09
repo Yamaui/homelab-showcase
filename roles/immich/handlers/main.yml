@@ -1,0 +1,8 @@
+---
+- name: Immich neu starten
+  community.docker.docker_compose_v2:
+    project_src: "{{ immich_dir }}"
+    state: present
+    pull: missing
+    recreate: always
+  when: not ansible_check_mode

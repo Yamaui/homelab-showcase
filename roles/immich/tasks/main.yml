@@ -1,0 +1,100 @@
+---
+# ---------------------------------------------------------------- Datenplatte
+- name: Datenplatte vorhanden?
+  ansible.builtin.stat:
+    path: "{{ immich_data_disk }}"
+  register: immich_disk
+
+- name: Abbruch, wenn die Datenplatte fehlt
+  ansible.builtin.assert:
+    that: immich_disk.stat.exists
+    fail_msg: >-
+      {{ immich_data_disk }} fehlt - der VM fehlt die zweite Platte (scsi1).
+      Auf dem Node: qm set {{ proxmox_vmid | default('<ID>') }} --scsi1 <speicher>:<GB>
+    quiet: true
+
+- name: Dateisystem anlegen (nur wenn die Platte leer ist)
+  community.general.filesystem:
+    dev: "{{ immich_data_disk }}"
+    fstype: ext4
+    opts: -L immich-data -m 1
+
+- name: Datenplatte einhaengen
+  ansible.posix.mount:
+    path: "{{ immich_data_mount }}"
+    src: LABEL=immich-data
+    fstype: ext4
+    opts: defaults,noatime,nofail
+    state: mounted
+  when: not ansible_check_mode
+
+# ---------------------------------------------------------------- Ordner
+- name: Ordner
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ immich_dir }}", mode: "0750" }
+    - { path: "{{ immich_upload_location }}", mode: "0755" }
+  when: not ansible_check_mode
+
+# ---------------------------------------------------------------- Datenbank-Passwort
+# Einmalig auf der Maschine erzeugt, bleibt dort (nicht im Vault).
+# Immich erlaubt nur A-Za-z0-9 -> hex.
+- name: Datenbank-Passwort erzeugen (einmalig)
+  ansible.builtin.shell: |
+    set -e
+    umask 077
+    openssl rand -hex 24 > {{ immich_dir }}/.db_password
+  args:
+    creates: "{{ immich_dir }}/.db_password"
+  when: not ansible_check_mode
+
+- name: Datenbank-Passwort lesen
+  ansible.builtin.slurp:
+    src: "{{ immich_dir }}/.db_password"
+  register: immich_db_password_file
+  no_log: true
+  when: not ansible_check_mode
+
+# ---------------------------------------------------------------- Compose
+- name: Einstellungen (.env)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ immich_dir }}/.env"
+    mode: "0600"
+  vars:
+    immich_db_password: "{{ immich_db_password_file.content | b64decode | trim }}"
+  no_log: true
+  notify: Immich neu starten
+  when: not ansible_check_mode
+
+- name: docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ immich_dir }}/docker-compose.yml"
+    mode: "0644"
+  notify: Immich neu starten
+
+- name: Immich starten
+  community.docker.docker_compose_v2:
+    project_src: "{{ immich_dir }}"
+    state: present
+    pull: missing
+  when: not ansible_check_mode
+
+- name: Handler jetzt ausfuehren
+  ansible.builtin.meta: flush_handlers
+
+- name: Warten, bis Immich antwortet
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ immich_port }}/api/server/ping"
+  register: immich_ping
+  until: immich_ping.status == 200
+  retries: 30
+  delay: 10
+  changed_when: false
+  when: not ansible_check_mode

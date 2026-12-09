@@ -138,3 +138,9 @@
   become: true
   tags: [edge]
   roles: [edge]
+
+- name: Immich (Fotos)
+  hosts: immich_server
+  become: true
+  tags: [immich]
+  roles: [immich]
