@@ -1,0 +1,132 @@
+---
+- name: Geheimnisse vorhanden?
+  ansible.builtin.assert:
+    that:
+      - grafana_admin_password | length >= 12
+      - not grafana_pv_host or grafana_pv_password | length >= 12
+    fail_msg: >-
+      vault_grafana_admin_password (und fuer die PV-Daten vault_grafana_pv_password)
+      fehlen oder sind kuerzer als 12 Zeichen. Eintragen mit:
+      ansible-vault edit inventory/group_vars/all/vault.yml
+    quiet: true
+  no_log: true
+
+# ---------------------------------------------------------------- Paket
+- name: Paketquelle Grafana
+  ansible.builtin.deb822_repository:
+    name: grafana
+    types: deb
+    uris: https://apt.grafana.com
+    suites: stable
+    components: main
+    signed_by: https://apt.grafana.com/gpg.key
+
+- name: Grafana installieren
+  ansible.builtin.apt:
+    name: grafana
+    state: present
+    update_cache: true
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# ---------------------------------------------------------------- Einstellungen
+- name: grafana.ini
+  ansible.builtin.template:
+    src: grafana.ini.j2
+    dest: /etc/grafana/grafana.ini
+    owner: root
+    group: grafana
+    mode: "0640"
+  no_log: true
+  notify: Grafana neu starten
+
+- name: Datenquellen
+  ansible.builtin.template:
+    src: datasources.yaml.j2
+    dest: /etc/grafana/provisioning/datasources/homelab.yaml
+    owner: root
+    group: grafana
+    mode: "0640"
+  no_log: true
+  notify: Grafana neu starten
+
+- name: Dashboard-Anbieter
+  ansible.builtin.template:
+    src: dashboards.yaml.j2
+    dest: /etc/grafana/provisioning/dashboards/homelab.yaml
+    owner: root
+    group: grafana
+    mode: "0644"
+  notify: Grafana neu starten
+
+# ---------------------------------------------------------------- Dashboards
+- name: Dashboards
+  ansible.builtin.include_tasks: dashboards.yml
+
+# ---------------------------------------------------------------- PV-Datenbank
+- name: Lesebenutzer in der PV-Datenbank
+  ansible.builtin.include_tasks: pv_user.yml
+  when: grafana_pv_host | length > 0
+
+- name: Grafana aktivieren
+  ansible.builtin.service:
+    name: grafana-server
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+# grafana.ini setzt das Admin-Passwort nur beim allerersten Start. Spaetere
+# Aenderungen im Vault werden hier nachgezogen (Pruefsumme statt Klartext).
+- name: Admin-Passwort aktuell?
+  ansible.builtin.stat:
+    path: /var/lib/grafana/.admin-passwort
+    checksum_algorithm: sha256
+  register: grafana_pw_marke
+
+- name: Grafana mit aktueller Konfiguration (ausstehende Neustarts)
+  ansible.builtin.meta: flush_handlers
+
+- name: Admin-Passwort setzen
+  when: >-
+    not ansible_check_mode
+    and (not grafana_pw_marke.stat.exists
+         or grafana_pw_marke.stat.checksum != (grafana_admin_password | hash('sha256')) | hash('sha256'))
+  block:
+    - name: Passwort ueber die Grafana-CLI setzen
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - grafana
+          - --
+          - grafana
+          - cli
+          - --homepath
+          - /usr/share/grafana
+          - --config
+          - /etc/grafana/grafana.ini
+          - admin
+          - reset-admin-password
+          - "{{ grafana_admin_password }}"
+        # Der Benutzer grafana braucht ein lesbares Arbeitsverzeichnis
+        chdir: /usr/share/grafana
+      register: grafana_pw_cli
+      changed_when: grafana_pw_cli.rc == 0
+      failed_when: false
+      no_log: true
+
+    - name: Fehler der Grafana-CLI anzeigen (Passwort maskiert)
+      ansible.builtin.fail:
+        msg: >-
+          grafana cli meldet rc={{ grafana_pw_cli.rc }}:
+          {{ (grafana_pw_cli.stderr ~ ' ' ~ grafana_pw_cli.stdout)
+             | replace(grafana_admin_password, '***') | trim }}
+      when: grafana_pw_cli.rc != 0
+
+    - name: Marke schreiben (Pruefsumme der Pruefsumme)
+      ansible.builtin.copy:
+        dest: /var/lib/grafana/.admin-passwort
+        content: "{{ grafana_admin_password | hash('sha256') }}"
+        owner: grafana
+        group: grafana
+        mode: "0600"
+      no_log: true

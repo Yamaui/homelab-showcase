@@ -1,0 +1,19 @@
+---
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# Admin-Benutzer darf docker ohne sudo nutzen
+docker_users:
+  - "{{ admin_user }}"
+
+# Container-Logs begrenzen (sonst laeuft die Platte voll)
+docker_log_max_size: 10m
+docker_log_max_file: 3
+
+# cAdvisor: Container-Metriken fuer Prometheus (Port 8080)
+docker_cadvisor: false
+docker_cadvisor_image: ghcr.io/google/cadvisor:0.60.6

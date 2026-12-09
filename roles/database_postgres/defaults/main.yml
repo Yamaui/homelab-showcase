@@ -1,0 +1,39 @@
+---
+# Debian 13 bringt PostgreSQL 17 mit
+postgres_version: 17
+postgres_locale: "{{ system_locale | default('de_DE.UTF-8') }}"
+
+# Auf welchen Adressen lauscht die Datenbank? ('*' = alle)
+postgres_listen_addresses: "*"
+
+# Wer darf sich ueber das Netz anmelden? (Passwort, scram-sha-256)
+postgres_allowed_sources:
+  - "{{ home_network }}"
+
+# Einstellungen fuer postgresql.conf (landen in conf.d/90-ansible.conf)
+postgres_settings:
+  max_connections: 100
+  shared_buffers: 256MB
+  log_min_duration_statement: 1000     # Abfragen > 1 s ins Log
+
+# Datenbanken und Benutzer - pro Host in host_vars festlegen, z. B.:
+# postgres_users:
+#   - { name: pv_user, password: "{{ vault_postgres_passwords.pv_user }}" }
+# postgres_databases:
+#   - { name: pv, owner: pv_user }
+postgres_users: []
+postgres_databases: []
+
+# Prometheus-Exporter (Port 9187)
+postgres_exporter: true
+
+# Taegliche Dumps nach /var/backups/postgresql (werden von restic mitgesichert)
+postgres_backup: true
+postgres_backup_dir: /var/backups/postgresql
+postgres_backup_keep_days: 14
+postgres_backup_time: "02:30"
+
+# TimescaleDB-Erweiterung (Zeitreihen, z. B. PV-Daten)
+# TimescaleDB-Erweiterung (Zeitreihen, z. B. PV-Daten)
+postgres_timescaledb: false
+postgres_timescaledb_package: "timescaledb-2-postgresql-{{ postgres_version }}"

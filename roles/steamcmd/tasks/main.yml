@@ -1,0 +1,69 @@
+---
+# Bereitet die Maschine fuer Spieleserver vor - installiert KEINEN bestimmten Server.
+- name: Vorhandene Fremd-Architekturen abfragen
+  ansible.builtin.command: dpkg --print-foreign-architectures
+  register: steamcmd_archs
+  changed_when: false
+  check_mode: false
+
+- name: 32-Bit-Architektur (i386) aktivieren
+  ansible.builtin.command: dpkg --add-architecture i386
+  when: "'i386' not in steamcmd_archs.stdout_lines"
+  changed_when: true
+
+- name: Paketlisten aktualisieren
+  ansible.builtin.apt:
+    update_cache: true
+  when: "'i386' not in steamcmd_archs.stdout_lines"
+
+- name: Steam-Lizenz vorab akzeptieren
+  ansible.builtin.debconf:
+    name: steamcmd
+    question: "{{ item.q }}"
+    value: "{{ item.v }}"
+    vtype: "{{ item.t }}"
+  loop:
+    - { q: steam/question, v: "I AGREE", t: select }
+    - { q: steam/license, v: "", t: note }
+  loop_control:
+    label: "{{ item.q }}"
+
+- name: steamcmd und Bibliotheken installieren
+  ansible.builtin.apt:
+    name: "{{ ['steamcmd'] + steamcmd_extra_packages }}"
+    state: present
+  ignore_errors: "{{ ansible_check_mode }}"   # i386 ist im Probelauf noch nicht aktiv
+
+- name: Benutzer fuer Spieleserver anlegen
+  ansible.builtin.user:
+    name: "{{ steamcmd_user }}"
+    home: "{{ steamcmd_home }}"
+    shell: /bin/bash
+    system: false
+
+- name: Ordner fuer Spieleserver
+  ansible.builtin.file:
+    path: "{{ steamcmd_games_dir }}"
+    state: directory
+    owner: "{{ steamcmd_user }}"
+    group: "{{ steamcmd_user }}"
+    mode: "0755"
+
+- name: Pruefen, ob steamcmd schon initialisiert ist
+  ansible.builtin.stat:
+    path: "{{ steamcmd_home }}/.local/share/Steam/steamcmd/steamcmd.sh"
+  register: steamcmd_initialized
+
+# Beim ersten Start aktualisiert sich steamcmd selbst - das braucht manchmal mehrere Anlaeufe.
+- name: steamcmd einmalig initialisieren (Selbst-Update)
+  ansible.builtin.command: /usr/games/steamcmd +quit
+  become: true
+  become_user: "{{ steamcmd_user }}"
+  register: steamcmd_init
+  retries: 3
+  delay: 10
+  until: steamcmd_init.rc == 0
+  changed_when: true
+  when:
+    - not steamcmd_initialized.stat.exists
+    - not ansible_check_mode

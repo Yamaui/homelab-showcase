@@ -1,0 +1,140 @@
+---
+# Gesamter Homelab-Stand. Einzelne Teile gezielt ausfuehren:
+#   ansible-playbook playbooks/site.yml --limit <host>
+#   ansible-playbook playbooks/site.yml --tags docker
+
+# ------------------------------------------------------------ Proxmox-Cluster
+- name: Proxmox-Cluster
+  hosts: proxmox_nodes
+  become: false
+  tags: [proxmox]
+  roles:
+    - proxmox_base
+    - proxmox_firewall
+
+# ------------------------------------------------------------ Basis fuer alle Gaeste
+- name: Basis-Konfiguration
+  hosts: all:!proxmox_nodes
+  become: true
+  tags: [base]
+  roles:
+    - common
+    - hardening
+    - firewall
+    - monitoring_agent
+
+# ------------------------------------------------------------ Faehigkeiten
+- name: Spieleserver vorbereiten
+  hosts: gameservers
+  become: true
+  tags: [steamcmd]
+  roles: [steamcmd]
+
+- name: Garry's Mod
+  hosts: gmod
+  become: true
+  tags: [gmod]
+  roles: [gmod]
+
+- name: Vaultwarden
+  hosts: vaultwarden
+  become: true
+  tags: [vaultwarden]
+  roles: [vaultwarden]
+
+- name: Game-Panel (liest die Spieleserver, nur Heimnetz)
+  hosts: game_panel
+  become: true
+  tags: [game_panel]
+  roles: [game_panel]
+
+- name: Python-Entwicklung
+  hosts: python_dev
+  become: true
+  tags: [python]
+  roles: [python_dev]
+
+- name: Java
+  hosts: java
+  become: true
+  tags: [java]
+  roles: [java]
+
+- name: Datenbanken
+  hosts: databases
+  become: true
+  tags: [postgres]
+  roles: [database_postgres]
+
+- name: Docker
+  hosts: docker_hosts
+  become: true
+  tags: [docker]
+  roles: [docker]
+
+- name: Webserver
+  hosts: webservers
+  become: true
+  tags: [webserver]
+  roles: [webserver]
+
+- name: GPU vorbereiten
+  hosts: gpu_hosts
+  become: true
+  tags: [gpu]
+  roles: [gpu_nvidia]
+
+- name: Tailscale
+  hosts: tailscale
+  become: true
+  tags: [tailscale]
+  roles: [tailscale]
+
+- name: Backups
+  hosts: backup_clients
+  become: true
+  tags: [backup]
+  roles: [backup_client]
+
+- name: Logs an Loki
+  hosts: log_shippers
+  become: true
+  tags: [logs]
+  roles: [log_shipper]
+
+- name: Gitea
+  hosts: git
+  become: true
+  tags: [gitea]
+  roles: [gitea, gitea_runner]
+
+- name: AdGuard Home
+  hosts: dns
+  become: true
+  tags: [adguard]
+  roles: [adguard]
+
+- name: PV-Logger (GoodWe) + Wetter
+  hosts: pv_logger
+  become: true
+  tags: [pv]
+  roles: [pv_logger]
+
+- name: Prometheus
+  hosts: monitoring
+  become: true
+  tags: [monitoring]
+  roles: [prometheus_targets, prometheus]
+
+- name: Grafana
+  hosts: grafana_server
+  become: true
+  tags: [grafana]
+  roles: [grafana]
+
+# Muss nach "Tailscale" laufen: braucht die Tailnet-Adressen der Ziele
+- name: Edge (VPS) - Caddy + Portweiterleitung ins Tailnet
+  hosts: edge
+  become: true
+  tags: [edge]
+  roles: [edge]

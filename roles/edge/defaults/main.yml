@@ -1,0 +1,22 @@
+---
+edge_hostname: vps
+
+# Tailnet-Domain (MagicDNS), z. B. example.ts.net - fuer Caddy-Ziele
+tailnet_domain: ""
+
+# E-Mail fuer Let's Encrypt (optional, fuer Ablauf-Warnungen)
+edge_acme_email: ""
+
+# Oeffentliche Netzwerkkarte (fuer die Portweiterleitung)
+edge_wan_interface: "{{ ansible_default_ipv4.interface }}"
+
+# Web-Dienste: Subdomain -> Ziel im Tailnet. Nur Eintraege mit enabled: true werden aktiv.
+#   - { host: grafana.example.org, upstream: "http://grafana.{{ tailnet_domain }}:3000", enabled: true }
+edge_sites: []
+
+# Spiele/UDP: oeffentlicher Port -> Maschine im Tailnet (Name wie in Tailscale)
+#   - { name: gmod, proto: udp, port: 27015, backend: ttt }
+edge_forwards: []
+
+# Diese Ports werden nie weitergeleitet (SSH, HTTP, HTTPS, Tailscale)
+edge_reserved_ports: [22, 80, 443, 41641]

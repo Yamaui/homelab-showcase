@@ -1,0 +1,11 @@
+# Verwaltet von Ansible (Rolle pv_logger)
+[Unit]
+Description=Wetter stuendlich abrufen
+
+[Timer]
+OnCalendar={{ pv_weather_calendar }}
+RandomizedDelaySec=120
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+# Verwaltet durch Ansible (Rolle database_postgres)
+listen_addresses = '{{ postgres_listen_addresses }}'
+{% if postgres_timescaledb | bool %}
+shared_preload_libraries = 'timescaledb'
+timescaledb.telemetry_level = off
+{% endif %}
+{% for key, value in postgres_settings.items() %}
+{{ key }} = {{ value if value is number else "'" ~ value ~ "'" }}
+{% endfor %}

@@ -1,0 +1,32 @@
+---
+# Hilfsrolle: schreibt eine Vorlage nach /etc/pve (Proxmox-Cluster-Dateisystem).
+# pmxcfs erlaubt weder Umbenennen noch chmod – Ansibles normale Schreibweise scheitert.
+# Daher: Vorlage erst in einen Staging-Ordner rendern, bei Unterschied per 'cp' kopieren.
+#
+# Parameter: pve_src (Template), pve_dest (Zielpfad unter /etc/pve)
+
+- name: "Staging-Ordner anlegen"
+  ansible.builtin.file:
+    path: /root/ansible-staging
+    state: directory
+    mode: "0700"
+
+- name: "Vorlage rendern ({{ pve_dest | basename }})"
+  ansible.builtin.template:
+    src: "{{ pve_src }}"
+    dest: "/root/ansible-staging/{{ pve_dest | basename }}"
+    mode: "0600"
+  register: pve_staged
+
+- name: "Aktuelle Datei prüfen ({{ pve_dest }})"
+  ansible.builtin.stat:
+    path: "{{ pve_dest }}"
+    get_checksum: true
+  register: pve_current
+
+- name: "Nach /etc/pve kopieren, falls abweichend ({{ pve_dest }})"
+  ansible.builtin.command: "cp /root/ansible-staging/{{ pve_dest | basename }} {{ pve_dest }}"
+  changed_when: true
+  when: >-
+    not pve_current.stat.exists or
+    pve_current.stat.checksum != (pve_staged.checksum | default(""))

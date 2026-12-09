@@ -1,0 +1,85 @@
+---
+- name: Admin-Passwort vorhanden?
+  ansible.builtin.assert:
+    that: adguard_admin_password | length >= 12
+    fail_msg: >-
+      vault_adguard_password fehlt oder ist kuerzer als 12 Zeichen
+      (ansible-vault edit inventory/group_vars/all/vault.yml)
+    quiet: true
+  no_log: true
+
+# ---------------------------------------------------------------- Programm
+- name: Systembenutzer
+  ansible.builtin.user:
+    name: "{{ adguard_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ adguard_dir }}"
+    create_home: false
+
+- name: Ist AdGuard schon installiert?
+  ansible.builtin.stat:
+    path: "{{ adguard_dir }}/AdGuardHome"
+  register: adguard_bin
+
+- name: AdGuard Home {{ adguard_version }} herunterladen und entpacken
+  ansible.builtin.unarchive:
+    src: "https://github.com/AdguardTeam/AdGuardHome/releases/download/{{ adguard_version }}/AdGuardHome_linux_amd64.tar.gz"
+    dest: "{{ adguard_dir | dirname }}"
+    remote_src: true
+    owner: "{{ adguard_user }}"
+    group: "{{ adguard_user }}"
+  when: not adguard_bin.stat.exists and not ansible_check_mode
+  notify: AdGuard neu starten
+
+# Updates aus der Oberflaeche brauchen Schreibrecht im Programmordner
+- name: Ordner gehoert dem Dienstbenutzer
+  ansible.builtin.file:
+    path: "{{ adguard_dir }}"
+    state: directory
+    owner: "{{ adguard_user }}"
+    group: "{{ adguard_user }}"
+    mode: "0750"
+
+- name: Dienst
+  ansible.builtin.template:
+    src: adguard.service.j2
+    dest: /etc/systemd/system/adguard.service
+    mode: "0644"
+  notify: AdGuard neu starten
+
+- name: Dienst starten
+  ansible.builtin.systemd_service:
+    name: adguard
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Ausstehende Neustarts
+  ansible.builtin.meta: flush_handlers
+
+# ---------------------------------------------------------------- Abgleich ueber die API
+- name: Abgleich-Skript und Sollzustand
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/root/{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: abgleich.py.j2, dest: adguard-abgleich.py, mode: "0700" }
+    - { src: soll.json.j2, dest: adguard-soll.json, mode: "0600" }
+
+- name: Einrichten und abgleichen (Assistent, DNS, Filter, lokale Namen)
+  ansible.builtin.command: /usr/bin/python3 /root/adguard-abgleich.py /root/adguard-soll.json
+  environment:
+    ADGUARD_USER: "{{ adguard_admin_user }}"
+    ADGUARD_PASSWORD: "{{ adguard_admin_password }}"
+  register: adguard_abgleich
+  changed_when: "'AENDERUNG:' in adguard_abgleich.stdout"
+  when: not ansible_check_mode
+  no_log: true
+
+- name: Was hat sich geaendert?
+  ansible.builtin.debug:
+    msg: "{{ adguard_abgleich.stdout_lines | default([]) }}"
+  when: adguard_abgleich is changed

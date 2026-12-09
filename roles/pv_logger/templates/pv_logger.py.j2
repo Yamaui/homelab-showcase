@@ -1,0 +1,80 @@
+#!{{ pv_logger_dir }}/venv/bin/python
+"""GoodWe-Wechselrichter alle {{ pv_logger_interval }} s ablesen und in inverter_data schreiben.
+
+Verwaltet von Ansible (Rolle pv_logger) - Aenderungen hier gehen verloren.
+Zugangsdaten kommen aus der Umgebung (PGHOST, PGDATABASE, PGUSER, PGPASSWORD).
+"""
+import asyncio
+import sys
+from datetime import datetime, timezone
+
+import goodwe
+import psycopg2
+
+WECHSELRICHTER = "{{ pv_logger_inverter_ip }}"
+TAKT = {{ pv_logger_interval }}
+
+# Spalte -> (Sensor, ist Zaehlerstand)
+SPALTEN = {
+{% for c in pv_logger_columns %}
+    "{{ c.column }}": ("{{ c.sensor }}", {{ 'True' if c.zaehler | default(false) else 'False' }}),
+{% endfor %}
+}
+
+SQL = "INSERT INTO inverter_data (time, {}) VALUES (%s, {})".format(
+    ", ".join(SPALTEN), ", ".join(["%s"] * len(SPALTEN))
+)
+
+
+def wert(daten, sensor, zaehler):
+    """Wert eines Sensors; fehlt er oder ist ein Zaehlerstand 0/negativ -> NULL."""
+    roh = daten.get(sensor)
+    if roh is None or isinstance(roh, str):
+        return None
+    zahl = float(roh)
+    if zaehler and zahl <= 0:
+        return None
+    return zahl
+
+
+class Logger:
+    def __init__(self):
+        self.wechselrichter = None
+        self.db = None
+
+    async def ablesen(self):
+        if self.wechselrichter is None:
+            self.wechselrichter = await goodwe.connect(WECHSELRICHTER)
+        return await self.wechselrichter.read_runtime_data()
+
+    def schreiben(self, daten):
+        if self.db is None or self.db.closed:
+            self.db = psycopg2.connect()
+        werte = [wert(daten, sensor, zaehler) for sensor, zaehler in SPALTEN.values()]
+        with self.db, self.db.cursor() as cur:
+            cur.execute(SQL, [datetime.now(timezone.utc), *werte])
+
+    async def runde(self):
+        try:
+            self.schreiben(await self.ablesen())
+        except (psycopg2.Error, OSError) as fehler:
+            print(f"Datenbank: {fehler}", file=sys.stderr, flush=True)
+            if self.db is not None:
+                self.db.close()
+            self.db = None
+        except Exception as fehler:  # Wechselrichter weg, Zeitueberschreitung ...
+            print(f"Wechselrichter: {type(fehler).__name__}: {fehler}", file=sys.stderr, flush=True)
+            self.wechselrichter = None
+
+    async def laufen(self):
+        print(f"pv-logger: {WECHSELRICHTER}, alle {TAKT} s, {len(SPALTEN)} Spalten", flush=True)
+        loop = asyncio.get_running_loop()
+        naechste = loop.time()
+        while True:
+            await self.runde()
+            naechste += TAKT
+            await asyncio.sleep(max(0.0, naechste - loop.time()))
+
+
+if __name__ == "__main__":
+    asyncio.run(Logger().laufen())

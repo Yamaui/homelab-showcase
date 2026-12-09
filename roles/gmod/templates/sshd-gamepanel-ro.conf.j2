@@ -1,0 +1,18 @@
+# Verwaltet durch Ansible (Rolle gmod)
+# Game-Panel: nur SFTP, nur lesen, nur mit Schluessel
+{% if 'panel' in hostvars %}
+# Das Panel baut mehrere Verbindungen kurz nacheinander auf - nicht als Angreifer ausbremsen
+PerSourcePenaltyExemptList {{ hostvars['panel'].ansible_host }}/32
+{% endif %}
+Match User {{ gamepanel_ro_user }}
+    AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+    ForceCommand internal-sftp -R
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PermitTTY no
+    AllowTcpForwarding no
+    AllowAgentForwarding no
+    X11Forwarding no
+    PermitTunnel no
+# Match-Block hier beenden (Datei wird vor sshd_config eingelesen)
+Match all

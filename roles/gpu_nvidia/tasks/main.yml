@@ -1,0 +1,41 @@
+---
+# In einem LXC nutzt man den Treiber des Proxmox-Hosts -> hier nur Werkzeuge.
+- name: Werkzeuge installieren
+  ansible.builtin.apt:
+    name: "{{ gpu_nvidia_prep_packages }}"
+    state: present
+
+- name: Kernel-Header (nur VMs/Hosts, fuer DKMS)
+  ansible.builtin.apt:
+    name: "linux-headers-{{ ansible_kernel }}"
+    state: present
+  when: ansible_virtualization_type != "lxc"
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Freien Treiber nouveau sperren (nur VMs/Hosts)
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/blacklist-nouveau.conf
+    mode: "0644"
+    content: |
+      blacklist nouveau
+      options nouveau modeset=0
+  notify: initramfs aktualisieren
+  when: ansible_virtualization_type != "lxc"
+
+- name: Firmware fuer NVIDIA (nur VMs/Hosts)
+  ansible.builtin.apt:
+    name: firmware-misc-nonfree
+    state: present
+  when: ansible_virtualization_type != "lxc"
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Treiber installieren (nur wenn ausgewaehlt)
+  ansible.builtin.apt:
+    name: "{{ nvidia_driver_packages }}"
+    state: present
+  when: nvidia_driver_packages | length > 0
+
+- name: Erinnerung
+  ansible.builtin.debug:
+    msg: "Vorbereitet. Treiber noch nicht installiert - nvidia_driver_packages in host_vars setzen."
+  when: nvidia_driver_packages | length == 0

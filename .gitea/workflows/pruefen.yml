@@ -1,0 +1,23 @@
+# Laeuft bei jedem Push und Pull-Request auf dem eigenen Runner (Host-Modus auf gitea).
+name: Pruefen
+"on": [push, pull_request]
+
+jobs:
+  ansible:
+    runs-on: debian-13
+    steps:
+      - name: Code holen
+        uses: actions/checkout@v4
+
+      - name: Collections (bleiben beim Runner zwischengespeichert)
+        run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Syntax aller Playbooks
+        run: |
+          for pb in playbooks/*.yml; do
+            echo "== $pb"
+            ansible-playbook -i inventory "$pb" --syntax-check
+          done
+
+      - name: ansible-lint
+        run: ansible-lint

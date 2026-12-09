@@ -1,0 +1,50 @@
+---
+# Wer darf per SSH zugreifen?
+firewall_ssh_sources:
+  - "{{ home_network }}"
+
+# Wer darf die Exporter (node 9100, postgres 9187, cAdvisor 8080) abfragen?
+# Spaeter auf die IP des Prometheus-Servers einschraenken.
+firewall_prometheus_sources:
+  - "{{ home_network }}"
+
+# Ping aus dem Heimnetz erlauben
+firewall_allow_ping: true
+
+# Freigaben, die automatisch aus den Faehigkeits-Gruppen kommen.
+# Steht eine Maschine z. B. in "databases", wird 5432 freigegeben.
+firewall_group_rules:
+  databases:
+    - { port: 5432, proto: tcp, source: "{{ home_network }}", comment: "PostgreSQL" }
+    - { port: 9187, proto: tcp, source: "{{ firewall_prometheus_sources[0] }}", comment: "postgres_exporter" }
+  webservers:
+    - { port: 80, proto: tcp, source: "{{ home_network }}", comment: "HTTP" }
+    - { port: 443, proto: tcp, source: "{{ home_network }}", comment: "HTTPS" }
+  docker_hosts:
+    - { port: 8080, proto: tcp, source: "{{ firewall_prometheus_sources[0] }}", comment: "cAdvisor" }
+  tailscale:
+    - { port: 41641, proto: udp, source: any, comment: "Tailscale direkt (statt Relay)" }
+  edge:
+    - { port: 80, proto: tcp, source: any, comment: "HTTP (Zertifikate + Umleitung)" }
+    - { port: 443, proto: tcp, source: any, comment: "HTTPS (Caddy)" }
+  game_panel:
+    - { port: 8080, proto: tcp, source: "{{ home_network }}", comment: "Game-Panel" }
+  gmod:
+    - { port: 27015, proto: udp, source: "{{ home_network }}", comment: "GMod (Heimnetz)" }
+    - { port: 27015, proto: udp, source: "100.64.0.0/10", comment: "GMod (Tailnet/VPS)" }
+    # RCON (TCP 27015) erst, wenn das Game-Panel steht - per firewall_allow in host_vars
+
+# Zusaetzliche Freigaben pro Maschine (in host_vars festlegen), z. B.:
+# firewall_allow:
+#   - { port: 27015, proto: udp, source: any, comment: "Spielport" }
+firewall_allow: []
+
+# Alle Regeln zusammen (nicht ueberschreiben)
+firewall_rules: >-
+  {{ (firewall_group_rules | dict2items
+      | selectattr('key', 'in', group_names)
+      | map(attribute='value') | flatten(1) | list)
+     + firewall_allow }}
+
+# Proxmox-ID der Maschine (in host_vars festlegen)
+# proxmox_vmid: 190

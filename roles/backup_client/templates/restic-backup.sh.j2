@@ -1,0 +1,28 @@
+#!/bin/bash
+# Verwaltet durch Ansible (Rolle backup_client)
+set -euo pipefail
+set -a; source /etc/restic/env; set +a
+
+# Repository beim ersten Lauf anlegen
+restic cat config >/dev/null 2>&1 || restic init
+
+# Nur Pfade sichern, die es auf dieser Maschine gibt
+PATHS=()
+for p in{% for p in restic_paths %} {{ p }}{% endfor %}; do
+  [ -e "$p" ] && PATHS+=("$p")
+done
+
+restic backup --one-file-system --exclude-file=/etc/restic/excludes \
+  --tag ansible "${PATHS[@]}"
+
+restic forget --prune --tag ansible \
+  --keep-daily {{ restic_keep_daily }} \
+  --keep-weekly {{ restic_keep_weekly }} \
+  --keep-monthly {{ restic_keep_monthly }}
+
+# Ergebnis fuer Prometheus (node_exporter textfile)
+TEXTFILE_DIR=/var/lib/prometheus/node-exporter
+if [ -d "$TEXTFILE_DIR" ]; then
+  echo "restic_last_success_timestamp $(date +%s)" > "$TEXTFILE_DIR/restic.prom.tmp"
+  mv "$TEXTFILE_DIR/restic.prom.tmp" "$TEXTFILE_DIR/restic.prom"
+fi

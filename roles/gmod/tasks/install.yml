@@ -1,0 +1,78 @@
+---
+- name: Ist der Server schon installiert?
+  ansible.builtin.stat:
+    path: "{{ gmod_dir }}/bin/linux64/srcds"
+  register: gmod_binary
+
+- name: Serverordner anlegen
+  ansible.builtin.file:
+    path: "{{ gmod_dir }}"
+    state: directory
+    owner: "{{ steamcmd_user }}"
+    group: "{{ steamcmd_user }}"
+    mode: "0755"
+
+# Dauert beim ersten Mal einige Minuten (ca. 4 GB)
+- name: Server per steamcmd installieren
+  ansible.builtin.command:
+    argv:
+      - /usr/games/steamcmd
+      - +force_install_dir
+      - "{{ gmod_dir }}"
+      - +login
+      - anonymous
+      - +app_update
+      - "{{ gmod_app_id }}"
+      - -beta
+      - "{{ gmod_branch }}"
+      - validate
+      - +quit
+  become: true
+  become_user: "{{ steamcmd_user }}"
+  register: gmod_install
+  retries: 3
+  delay: 15
+  until: gmod_install.rc == 0
+  async: 3600
+  poll: 15
+  changed_when: true
+  when:
+    - not gmod_binary.stat.exists
+    - not ansible_check_mode
+
+# srcds sucht die Steam-Bibliothek unter ~/.steam/sdk64 - ohne sie: LAN-Modus, kein Workshop
+- name: Steam-Bibliothek suchen
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ gmod_dir }}/linux64/steamclient.so"
+    - "{{ steamcmd_home }}/.local/share/Steam/steamcmd/linux64/steamclient.so"
+    - "{{ steamcmd_home }}/.steam/steamcmd/linux64/steamclient.so"
+  register: gmod_steamclient
+
+- name: Ordner ~/.steam/sdk64
+  ansible.builtin.file:
+    path: "{{ steamcmd_home }}/.steam/sdk64"
+    state: directory
+    owner: "{{ steamcmd_user }}"
+    group: "{{ steamcmd_user }}"
+    mode: "0755"
+
+- name: steamclient.so verlinken
+  ansible.builtin.file:
+    src: "{{ gmod_steamclient.results | selectattr('stat.exists') | map(attribute='item') | first }}"
+    dest: "{{ steamcmd_home }}/.steam/sdk64/steamclient.so"
+    state: link
+    force: true
+    owner: "{{ steamcmd_user }}"
+    group: "{{ steamcmd_user }}"
+  when:
+    - gmod_steamclient.results | selectattr('stat.exists') | list | length > 0
+  notify: GMod neu starten
+
+- name: Warnung, falls keine Steam-Bibliothek gefunden wurde
+  ansible.builtin.fail:
+    msg: "steamclient.so nicht gefunden - Server wuerde nur im LAN-Modus ohne Workshop laufen."
+  when:
+    - gmod_steamclient.results | selectattr('stat.exists') | list | length == 0
+    - not ansible_check_mode

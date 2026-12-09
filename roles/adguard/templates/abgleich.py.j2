@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""AdGuard Home ueber die API einrichten und abgleichen (verwaltet von Ansible, Rolle adguard).
+
+Aufruf: abgleich.py <soll.json>   Zugangsdaten aus ADGUARD_USER / ADGUARD_PASSWORD.
+Ausgabe: je Aenderung eine Zeile "AENDERUNG: ..."; ohne solche Zeile war nichts zu tun.
+Nur additiv bzw. auf eigene Eintraege beschraenkt: eigene Filter/Umschreibungen bleiben.
+"""
+import base64
+import ipaddress
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+SOLL = json.load(open(sys.argv[1], encoding="utf-8"))
+HOST = os.environ.get("ADGUARD_HOST", "127.0.0.1")
+BENUTZER = os.environ["ADGUARD_USER"]
+PASSWORT = os.environ["ADGUARD_PASSWORD"]
+EINRICHTUNG = int(os.environ.get("ADGUARD_INSTALL_PORT", "3000"))
+
+
+def aufruf(port, pfad, daten=None, anmelden=True):
+    anfrage = urllib.request.Request(f"http://{HOST}:{port}/control/{pfad}", method="POST" if daten is not None else "GET")
+    if daten is not None:
+        anfrage.data = json.dumps(daten).encode()
+        anfrage.add_header("Content-Type", "application/json")
+    if anmelden:
+        anfrage.add_header("Authorization", "Basic " + base64.b64encode(f"{BENUTZER}:{PASSWORT}".encode()).decode())
+    with urllib.request.urlopen(anfrage, timeout=30) as antwort:
+        inhalt = antwort.read()
+    return json.loads(inhalt) if inhalt.strip().startswith((b"{", b"[")) else None
+
+
+def erreichbar(port, pfad, anmelden):
+    try:
+        aufruf(port, pfad, anmelden=anmelden)
+        return True
+    except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
+        return False
+
+
+def aenderung(text):
+    print(f"AENDERUNG: {text}", flush=True)
+
+
+def warten(port, pfad, anmelden, sekunden=60):
+    for _ in range(sekunden):
+        if erreichbar(port, pfad, anmelden):
+            return True
+        time.sleep(1)
+    return False
+
+
+def einrichten():
+    """Ersteinrichtung (Assistent), solange AdGuard noch auf dem Installationsport laeuft."""
+    web = SOLL["web_port"]
+    if erreichbar(web, "status", True):
+        return
+    if not warten(EINRICHTUNG, "install/get_addresses", False, 30):
+        sys.exit(f"AdGuard antwortet weder auf Port {web} (eingerichtet) noch auf {EINRICHTUNG} (Assistent)")
+    aufruf(EINRICHTUNG, "install/configure", {
+        "web": {"ip": "0.0.0.0", "port": web},
+        "dns": {"ip": "0.0.0.0", "port": SOLL["dns_port"]},
+        "username": BENUTZER, "password": PASSWORT, "language": "de",
+    }, anmelden=False)
+    aenderung(f"Ersteinrichtung (Oberflaeche Port {web}, DNS Port {SOLL['dns_port']})")
+    if not warten(web, "status", True):
+        sys.exit("AdGuard nach der Einrichtung nicht erreichbar")
+
+
+def dns_abgleichen(port):
+    ist = aufruf(port, "dns_info")
+    neu = {k: v for k, v in SOLL["dns"].items() if ist.get(k) != v}
+    if neu:
+        aufruf(port, "dns_config", neu)
+        aenderung("DNS-Einstellungen: " + ", ".join(sorted(neu)))
+
+
+def filter_abgleichen(port):
+    status = aufruf(port, "filtering/status")
+    if not status.get("enabled"):
+        aufruf(port, "filtering/config", {"enabled": True, "interval": status.get("interval") or 24})
+        aenderung("Filterung eingeschaltet")
+    vorhanden = {f["url"] for f in status.get("filters") or []}
+    for f in SOLL["filters"]:
+        if f["url"] not in vorhanden:
+            aufruf(port, "filtering/add_url", {"name": f["name"], "url": f["url"], "whitelist": False})
+            aenderung(f"Filterliste hinzugefuegt: {f['name']}")
+
+
+def namen_abgleichen(port):
+    endung = "." + SOLL["local_domain"]
+    ist = {r["domain"]: r["answer"] for r in aufruf(port, "rewrite/list") or [] if r["domain"].endswith(endung)}
+    netz = ipaddress.ip_network(SOLL["local_network"])
+    soll = {n: ip for n, ip in SOLL["names"].items() if ipaddress.ip_address(ip) in netz}
+    for name, ip in sorted(ist.items()):
+        if soll.get(name) != ip:
+            aufruf(port, "rewrite/delete", {"domain": name, "answer": ip})
+            if name not in soll:
+                aenderung(f"Name entfernt: {name}")
+    for name, ip in sorted(soll.items()):
+        if ist.get(name) != ip:
+            aufruf(port, "rewrite/add", {"domain": name, "answer": ip, "enabled": True})
+            aenderung(f"Name {name} -> {ip}")
+
+
+if __name__ == "__main__":
+    einrichten()
+    port = SOLL["web_port"]
+    dns_abgleichen(port)
+    filter_abgleichen(port)
+    namen_abgleichen(port)

@@ -1,0 +1,9 @@
+---
+# Seiten, die Caddy ausliefert. Beispiele (in host_vars):
+# webserver_sites:
+#   - address: "http://siedler.fritz.box"     # http:// = ohne Zertifikat (intern)
+#     reverse_proxy: "127.0.0.1:8000"
+#   - address: ":80"
+#     root: /var/www/html                      # statische Dateien
+webserver_sites: []
+webserver_root: /var/www/html

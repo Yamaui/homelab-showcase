@@ -1,0 +1,29 @@
+---
+- name: Blackbox-Exporter installieren
+  ansible.builtin.apt:
+    name: prometheus-blackbox-exporter
+    state: present
+    install_recommends: false
+
+- name: Blackbox-Module
+  ansible.builtin.template:
+    src: blackbox.yml.j2
+    dest: /etc/prometheus/blackbox.yml
+    mode: "0644"
+  notify: Blackbox neu starten
+
+- name: Blackbox nur lokal (Prometheus fragt ueber 127.0.0.1)
+  ansible.builtin.copy:
+    dest: /etc/default/prometheus-blackbox-exporter
+    content: |
+      # Verwaltet von Ansible (Rolle prometheus)
+      ARGS="--config.file=/etc/prometheus/blackbox.yml --web.listen-address=127.0.0.1:{{ prometheus_blackbox_port }}"
+    mode: "0644"
+  notify: Blackbox neu starten
+
+- name: Blackbox aktivieren
+  ansible.builtin.service:
+    name: prometheus-blackbox-exporter
+    state: started
+    enabled: true
+  when: not ansible_check_mode

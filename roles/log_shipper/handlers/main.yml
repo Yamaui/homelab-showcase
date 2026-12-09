@@ -1,0 +1,6 @@
+---
+- name: alloy neu starten
+  ansible.builtin.service:
+    name: alloy
+    state: restarted
+  when: loki_url is defined

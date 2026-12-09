@@ -1,0 +1,21 @@
+---
+- name: Prometheus neu laden
+  ansible.builtin.service:
+    name: prometheus
+    state: reloaded
+
+- name: Prometheus neu starten
+  ansible.builtin.service:
+    name: prometheus
+    state: restarted
+
+- name: pve-exporter neu starten
+  ansible.builtin.systemd_service:
+    name: pve-exporter
+    state: restarted
+    daemon_reload: true
+
+- name: Blackbox neu starten
+  ansible.builtin.service:
+    name: prometheus-blackbox-exporter
+    state: restarted

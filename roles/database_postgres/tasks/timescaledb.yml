@@ -1,0 +1,22 @@
+---
+- name: TimescaleDB-Paketquelle
+  ansible.builtin.deb822_repository:
+    name: timescaledb
+    types: deb
+    uris: https://packagecloud.io/timescale/timescaledb/debian/
+    suites: "{{ ansible_distribution_release }}"
+    components: main
+    signed_by: https://packagecloud.io/timescale/timescaledb/gpgkey
+  register: postgres_timescale_repo
+
+- name: Paketlisten aktualisieren
+  ansible.builtin.apt:
+    update_cache: true
+  when: postgres_timescale_repo.changed
+
+- name: TimescaleDB installieren
+  ansible.builtin.apt:
+    name: "{{ postgres_timescaledb_package }}"
+    state: present
+  notify: postgresql neu starten
+  ignore_errors: "{{ ansible_check_mode }}"

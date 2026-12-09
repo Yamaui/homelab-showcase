@@ -1,0 +1,17 @@
+---
+- name: pv-logger neu starten
+  ansible.builtin.systemd_service:
+    name: pv-logger
+    state: restarted
+    daemon_reload: true
+
+- name: systemd neu laden
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: pv-wallbox neu starten
+  ansible.builtin.systemd_service:
+    name: pv-wallbox
+    state: restarted
+    daemon_reload: true
+  when: pv_wallbox_ip | length > 0

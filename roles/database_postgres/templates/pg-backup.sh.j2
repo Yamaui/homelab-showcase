@@ -1,0 +1,16 @@
+#!/bin/bash
+# Verwaltet durch Ansible - taegliche Dumps aller Datenbanken
+set -euo pipefail
+DIR="{{ postgres_backup_dir }}"
+DATE="$(date +%F)"
+
+# Rollen/Passwoerter (globale Objekte)
+pg_dumpall --globals-only > "$DIR/globals-$DATE.sql"
+
+# Jede Datenbank einzeln im Custom-Format (pg_restore-faehig)
+for db in $(psql -Atc "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres'"); do
+  pg_dump -Fc "$db" > "$DIR/$db-$DATE.dump"
+done
+
+# Alte Dumps loeschen
+find "$DIR" -type f \( -name '*.dump' -o -name '*.sql' \) -mtime +{{ postgres_backup_keep_days }} -delete

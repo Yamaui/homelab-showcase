@@ -1,0 +1,5 @@
+---
+debian_nonfree_components:
+  - contrib
+  - non-free
+  - non-free-firmware

@@ -1,0 +1,8 @@
+[
+{% for h in target_hosts %}
+  {
+    "targets": ["{{ hostvars[h].ansible_host | default(h) }}{{ (':' ~ target_port) if target_port | string | length else '' }}"],
+    "labels": { "instance": "{{ h }}" }
+  }{{ "," if not loop.last else "" }}
+{% endfor %}
+]

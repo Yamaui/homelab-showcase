@@ -1,0 +1,72 @@
+---
+- name: Enterprise-Repos suchen
+  ansible.builtin.stat:
+    path: "/etc/apt/sources.list.d/{{ item }}"
+  loop: [pve-enterprise.sources, ceph.sources]
+  register: pve_enterprise_repos
+
+- name: Enterprise-Repos deaktivieren
+  ansible.builtin.lineinfile:
+    path: "{{ item.stat.path }}"
+    line: "Enabled: false"
+  loop: "{{ pve_enterprise_repos.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.exists
+
+- name: No-Subscription-Repo eintragen
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/proxmox.sources
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: http://download.proxmox.com/debian/pve
+      Suites: {{ proxmox_base_repo_suite }}
+      Components: pve-no-subscription
+      Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+
+- name: Paketquellen aktualisieren
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  changed_when: false   # Paketlisten auffrischen ist keine Abweichung
+
+- name: System aktualisieren (nur mit proxmox_base_upgrade=true)
+  ansible.builtin.apt:
+    upgrade: dist
+  when: proxmox_base_upgrade | bool
+
+- name: Basispakete installieren
+  ansible.builtin.apt:
+    name: "{{ proxmox_base_packages }}"
+    state: present
+
+- name: node_exporter aktivieren
+  ansible.builtin.service:
+    name: prometheus-node-exporter
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+- name: ZFS-ARC dauerhaft begrenzen
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/zfs.conf
+    mode: "0644"
+    content: "options zfs zfs_arc_max={{ proxmox_base_zfs_arc_max }}\n"
+  notify: initramfs aktualisieren
+  when: proxmox_base_zfs_arc_max | int > 0
+
+- name: Aktuellen ZFS-ARC-Wert lesen
+  ansible.builtin.slurp:
+    src: /sys/module/zfs/parameters/zfs_arc_max
+  register: zfs_arc_current
+  failed_when: false
+  when: proxmox_base_zfs_arc_max | int > 0
+
+- name: ZFS-ARC sofort setzen (ohne Neustart)
+  ansible.builtin.shell: "echo {{ proxmox_base_zfs_arc_max }} > /sys/module/zfs/parameters/zfs_arc_max"
+  changed_when: true
+  when:
+    - proxmox_base_zfs_arc_max | int > 0
+    - zfs_arc_current.content is defined
+    - (zfs_arc_current.content | b64decode | trim) != (proxmox_base_zfs_arc_max | string)

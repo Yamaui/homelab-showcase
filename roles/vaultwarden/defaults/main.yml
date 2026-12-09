@@ -1,0 +1,13 @@
+---
+vaultwarden_dir: /opt/vaultwarden
+# Version festnageln, sobald es laeuft (z. B. vaultwarden/server:1.35.x) - Updates dann bewusst
+vaultwarden_image: vaultwarden/server:latest
+vaultwarden_domain: https://vault.example.org
+vaultwarden_port: 80                       # im Tailnet, Caddy auf dem VPS leitet hierhin
+
+# Registrierung: nur kurz fuer das eigene Konto auf true setzen, danach wieder false
+vaultwarden_signups_allowed: false
+
+# Taegliche Sicherung (SQLite + Schluessel + Anhaenge) nach {{ vaultwarden_dir }}/backups
+vaultwarden_backup_calendar: "*-*-* 03:30:00"
+vaultwarden_backup_keep_days: 14

@@ -1,0 +1,25 @@
+---
+# Quelle des Panels (Repo Yamaui/game-panel)
+gamepanel_repo: git@github.com:Yamaui/game-panel.git     # privat -> per Deploy-Key
+gamepanel_deploy_key: /root/.ssh/gamepanel_deploy
+gamepanel_version: main
+
+gamepanel_dir: /opt/gamepanel
+gamepanel_port: 8080
+# Nur im Heimnetz: auf der eigenen LAN-Adresse lauschen (nicht 0.0.0.0)
+gamepanel_listen: "{{ ansible_host }}"
+
+# Geheimnisse aus dem Vault
+gamepanel_secret_key: "{{ vault_gamepanel_secret_key | default('') }}"
+gamepanel_users:
+  - name: admin
+    password_hash: "{{ vault_gamepanel_password_hash | default('') }}"
+
+# Prometheus (leer = Hardware ueber SSH aus /proc)
+gamepanel_prometheus_url: ""
+
+# Spiele-Hosts, deren SSH-Kennung in known_hosts kommt
+gamepanel_game_hosts: "{{ groups['gmod'] | default([]) }}"
+
+# Oeffentlicher Schluessel wird hierhin auf den Controller kopiert -> gmod-Rolle verteilt ihn
+gamepanel_pubkey_controller: "{{ inventory_dir }}/../files/gamepanel/panel_ed25519.pub"

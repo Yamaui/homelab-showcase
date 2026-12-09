@@ -1,0 +1,10 @@
+---
+# Java ueber Eclipse Temurin (Adoptium). Debian 13 selbst hat nur 21 und 25 -
+# Temurin liefert zusaetzlich 8, 11 und 17 (z. B. fuer aeltere Minecraft-Modpacks).
+# Mehrere Versionen gleichzeitig sind moeglich:
+java_versions:
+  - 21
+# Welche Version ist Standard ("java" im Terminal)?
+java_default_version: 21
+# jdk = mit Compiler (Entwicklung) / jre = nur zum Ausfuehren (Server)
+java_package_type: jdk

@@ -1,0 +1,70 @@
+; Verwaltet von Ansible (Rolle gitea) - Aenderungen hier gehen verloren.
+APP_NAME = Gitea (Homelab)
+RUN_USER = {{ gitea_user }}
+RUN_MODE = prod
+WORK_PATH = {{ gitea_home }}
+
+[server]
+PROTOCOL = http
+HTTP_ADDR = 0.0.0.0
+HTTP_PORT = {{ gitea_http_port }}
+DOMAIN = {{ gitea_domain }}
+ROOT_URL = http://{{ gitea_domain }}:{{ gitea_http_port }}/
+APP_DATA_PATH = {{ gitea_home }}/data
+DISABLE_SSH = false
+START_SSH_SERVER = true
+BUILTIN_SSH_SERVER_USER = {{ gitea_user }}
+SSH_DOMAIN = {{ gitea_domain }}
+SSH_PORT = {{ gitea_ssh_port }}
+SSH_LISTEN_PORT = {{ gitea_ssh_port }}
+LFS_START_SERVER = true
+LFS_JWT_SECRET_URI = file:{{ gitea_config_dir }}/lfs_jwt_secret
+OFFLINE_MODE = true
+LANDING_PAGE = login
+
+[database]
+DB_TYPE = sqlite3
+PATH = {{ gitea_home }}/data/gitea.db
+SQLITE_JOURNAL_MODE = WAL
+
+[security]
+INSTALL_LOCK = true
+SECRET_KEY_URI = file:{{ gitea_config_dir }}/secret_key
+INTERNAL_TOKEN_URI = file:{{ gitea_config_dir }}/internal_token
+PASSWORD_HASH_ALGO = argon2
+MIN_PASSWORD_LENGTH = 12
+
+[oauth2]
+JWT_SECRET_URI = file:{{ gitea_config_dir }}/oauth2_jwt_secret
+
+[service]
+DISABLE_REGISTRATION = true
+REQUIRE_SIGNIN_VIEW = true
+DEFAULT_KEEP_EMAIL_PRIVATE = true
+ENABLE_NOTIFY_MAIL = false
+
+[repository]
+DEFAULT_PRIVATE = private
+DEFAULT_BRANCH = main
+
+[openid]
+ENABLE_OPENID_SIGNIN = false
+ENABLE_OPENID_SIGNUP = false
+
+[picture]
+DISABLE_GRAVATAR = true
+
+[mailer]
+ENABLED = false
+
+[actions]
+ENABLED = {{ gitea_actions | bool | lower }}
+; Aktionen wie actions/checkout kommen von github.com
+DEFAULT_ACTIONS_URL = github
+
+[cron.update_checker]
+ENABLED = false
+
+[log]
+MODE = console
+LEVEL = Warn

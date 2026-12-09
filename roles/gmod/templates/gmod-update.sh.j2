@@ -1,0 +1,10 @@
+#!/bin/bash
+# Verwaltet durch Ansible (Rolle gmod)
+# Server stoppen, aktualisieren, wieder starten. Startet auch, wenn das Update fehlschlaegt.
+set -uo pipefail
+trap 'systemctl start gmod' EXIT
+
+systemctl stop gmod
+runuser -u {{ steamcmd_user }} -- /usr/games/steamcmd \
+  +force_install_dir {{ gmod_dir }} +login anonymous \
+  +app_update {{ gmod_app_id }} -beta {{ gmod_branch }} +quit

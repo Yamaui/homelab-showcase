@@ -1,0 +1,83 @@
+---
+# ---------------------------------------------------------------- SSH
+- name: SSH absichern (eigene Konfigurationsdatei)
+  ansible.builtin.template:
+    src: sshd_hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: ssh_reload
+
+# ---------------------------------------------------------------- Updates
+- name: Automatische Sicherheitsupdates aktivieren
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/apt/apt.conf.d/{{ item }}"
+    mode: "0644"
+  loop:
+    - 20auto-upgrades
+    - 52unattended-upgrades-local
+  when: hardening_auto_updates | bool
+
+# ---------------------------------------------------------------- Logs
+- name: Verzeichnis für journald-Einstellungen anlegen
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Größe der System-Logs begrenzen
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/10-size.conf
+    content: |
+      [Journal]
+      SystemMaxUse={{ hardening_journald_max_use }}
+    mode: "0644"
+  notify: journald neu starten
+
+# ---------------------------------------------------------------- Kernel
+- name: Sichere Kernel-Einstellungen (nur VMs/Hosts)
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-hardening.conf
+    reload: true
+  loop: "{{ hardening_sysctl | dict2items }}"
+  when: ansible_virtualization_type != "lxc"
+
+# ---------------------------------------------------------------- Pakete
+- name: Unnötige Pakete entfernen
+  ansible.builtin.apt:
+    name: "{{ hardening_remove_packages }}"
+    state: absent
+    purge: true
+
+# ---------------------------------------------------------------- fail2ban
+- name: fail2ban installieren
+  ansible.builtin.apt:
+    name: fail2ban
+    state: present
+  when: hardening_fail2ban | bool
+
+- name: fail2ban für SSH konfigurieren
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/sshd.local
+    content: |
+      [sshd]
+      enabled  = true
+      backend  = systemd
+      port     = {{ hardening_ssh_port }}
+      maxretry = 5
+      bantime  = 1h
+      ignoreip = 127.0.0.1/8 {{ home_network }}
+    mode: "0644"
+  when: hardening_fail2ban | bool
+  notify: fail2ban neu starten
+
+- name: fail2ban aktivieren
+  ansible.builtin.service:
+    name: fail2ban
+    enabled: true
+    state: started
+  when: hardening_fail2ban | bool

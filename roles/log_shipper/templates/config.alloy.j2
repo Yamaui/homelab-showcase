@@ -1,0 +1,31 @@
+// Verwaltet durch Ansible (Rolle log_shipper)
+// Liest das systemd-Journal und schickt es an Loki.
+
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "journal" {
+  forward_to    = [loki.write.loki.receiver]
+  relabel_rules = loki.relabel.journal.rules
+  labels        = {
+{% for k, v in log_shipper_labels.items() %}
+    {{ k }} = "{{ v }}",
+{% endfor %}
+  }
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "{{ loki_url }}"
+  }
+}

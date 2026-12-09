@@ -1,0 +1,112 @@
+---
+# ---------------------------------------------------------------- Programm
+- name: Pakete fuer den pve-exporter
+  ansible.builtin.apt:
+    name: [python3-venv, python3-pip]
+    state: present
+
+- name: Systembenutzer
+  ansible.builtin.user:
+    name: pve-exporter
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: pve-exporter installieren (venv)
+  ansible.builtin.pip:
+    name: prometheus-pve-exporter
+    virtualenv: "{{ prometheus_pve_dir }}/venv"
+    virtualenv_command: python3 -m venv
+  notify: pve-exporter neu starten
+
+# ---------------------------------------------------------------- API-Token
+- name: Gibt es schon ein Token?
+  ansible.builtin.command: grep -q '^ *token_value:' /etc/prometheus/pve.yml
+  register: prometheus_pve_token_da
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Benutzer und Token in Proxmox anlegen
+  when: prometheus_pve_token_da.rc != 0 and not ansible_check_mode
+  delegate_to: "{{ groups['proxmox_nodes'][0] }}"
+  become: false
+  block:
+    - name: Benutzer anlegen (falls neu)
+      ansible.builtin.command: >-
+        pveum user add {{ prometheus_pve_user }}
+        --comment "Prometheus (nur lesend, Ansible)"
+      register: prometheus_pve_user_add
+      changed_when: prometheus_pve_user_add.rc == 0
+      failed_when: >-
+        prometheus_pve_user_add.rc != 0
+        and 'already exists' not in prometheus_pve_user_add.stderr
+
+    - name: Nur-Lese-Rechte (PVEAuditor)
+      ansible.builtin.command: >-
+        pveum acl modify / --users {{ prometheus_pve_user }} --roles PVEAuditor
+      changed_when: true
+
+    - name: Altes Token entfernen (Datei auf dem Monitoring-Host fehlt)
+      ansible.builtin.command: >-
+        pveum user token remove {{ prometheus_pve_user }} {{ prometheus_pve_token_name }}
+      register: prometheus_pve_token_rm
+      changed_when: prometheus_pve_token_rm.rc == 0
+      failed_when: false
+
+    - name: Neues Token erzeugen
+      ansible.builtin.command: >-
+        pveum user token add {{ prometheus_pve_user }} {{ prometheus_pve_token_name }}
+        --privsep 0 --comment "Prometheus" --output-format json
+      register: prometheus_pve_token_neu
+      changed_when: true
+      no_log: true
+
+- name: Zugangsdaten schreiben (pve.yml)
+  ansible.builtin.copy:
+    dest: /etc/prometheus/pve.yml
+    content: |
+      # Verwaltet von Ansible (Rolle prometheus). Token nur lesend (PVEAuditor).
+      default:
+        user: {{ prometheus_pve_user }}
+        token_name: {{ prometheus_pve_token_name }}
+        token_value: {{ (prometheus_pve_token_neu.stdout | from_json).value }}
+        verify_ssl: {{ prometheus_pve_verify_ssl | bool | lower }}
+    owner: root
+    group: pve-exporter
+    mode: "0640"
+  when: prometheus_pve_token_neu is not skipped and prometheus_pve_token_neu.stdout is defined
+  no_log: true
+  notify: pve-exporter neu starten
+
+- name: Dienst pve-exporter
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/pve-exporter.service
+    content: |
+      # Verwaltet von Ansible (Rolle prometheus)
+      [Unit]
+      Description=Prometheus Proxmox VE Exporter
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      User=pve-exporter
+      ExecStart={{ prometheus_pve_dir }}/venv/bin/pve_exporter --config.file=/etc/prometheus/pve.yml --web.listen-address=127.0.0.1:{{ prometheus_pve_port }}
+      Restart=on-failure
+      NoNewPrivileges=true
+      ProtectSystem=strict
+      ProtectHome=true
+      PrivateTmp=true
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+  notify: pve-exporter neu starten
+
+- name: pve-exporter aktivieren
+  ansible.builtin.systemd_service:
+    name: pve-exporter
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode

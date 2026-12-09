@@ -1,0 +1,74 @@
+---
+# Hinweis LXC: Docker braucht im Container die Optionen nesting=1 und keyctl=1
+#   pct set <ID> --features nesting=1,keyctl=1
+- name: Alte/inoffizielle Docker-Pakete entfernen
+  ansible.builtin.apt:
+    name: [docker.io, docker-compose, docker-doc, podman-docker, containerd, runc]
+    state: absent
+
+- name: Docker-Paketquelle eintragen
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/debian
+    suites: "{{ ansible_distribution_release }}"
+    components: stable
+    architectures: amd64
+    signed_by: https://download.docker.com/linux/debian/gpg
+  register: docker_repo
+
+- name: Paketlisten aktualisieren
+  ansible.builtin.apt:
+    update_cache: true
+  when: docker_repo.changed
+
+- name: Docker installieren
+  ansible.builtin.apt:
+    name: "{{ docker_packages + ['python3-docker'] }}"
+    state: present
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Docker-Einstellungen (Log-Begrenzung)
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "{{ docker_log_max_size }}", "max-file": "{{ docker_log_max_file }}" }
+      }
+  notify: docker neu starten
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Docker aktivieren
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+- name: Benutzer zur Gruppe docker hinzufuegen
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: true
+  loop: "{{ docker_users }}"
+  when: not ansible_check_mode
+
+- name: cAdvisor starten
+  community.docker.docker_container:
+    name: cadvisor
+    image: "{{ docker_cadvisor_image }}"
+    restart_policy: unless-stopped
+    privileged: true
+    devices: ["/dev/kmsg"]
+    published_ports: ["8080:8080"]
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+  when:
+    - docker_cadvisor | bool
+    - not ansible_check_mode

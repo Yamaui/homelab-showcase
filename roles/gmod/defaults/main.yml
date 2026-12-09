@@ -1,0 +1,97 @@
+---
+# ------------------------------------------------------------------ Installation
+gmod_dir: "{{ steamcmd_games_dir }}/gmod"      # /srv/games/gmod
+gmod_app_id: "4020"
+gmod_branch: x86-64                              # 64-Bit-Server (wie bisher unter AMP)
+
+# ------------------------------------------------------------------ Start-Parameter
+gmod_hostname: Homelab
+gmod_gamemode: terrortown
+gmod_map: ttt_minecraft_haven
+gmod_maxplayers: 16
+gmod_workshop_collection: "3284294841"
+gmod_port: 27015                                 # Spiel (UDP) + RCON (TCP)
+gmod_client_port: 27005
+gmod_extra_args: ""                              # weitere Parameter fuer srcds
+
+# ------------------------------------------------------------------ Geheimnisse (Vault)
+# Leer = RCON aus bzw. ohne Steam-Token (anonym)
+gmod_rcon_password: "{{ vault_gmod_rcon_password | default('') }}"
+gmod_gslt: "{{ vault_gmod_gslt | default('') }}"
+
+# ------------------------------------------------------------------ server.cfg
+gmod_convars:
+  sv_lan: 0
+  sv_password: '""'
+  sv_region: 3
+  mp_timelimit: 0
+  mp_allowspectators: 1
+  sv_cheats: 0
+  sv_filterban: 1
+  sv_loadingurl: '""'
+  sv_allowdownload: 1
+  sv_downloadurl: '""'
+  sv_allowupload: 1
+  net_maxfilesize: 16
+  sv_minrate: 3500
+  sv_maxrate: 0
+  sv_minupdaterate: 10
+  sv_maxupdaterate: 66
+  decalfrequency: 10
+  mp_friendlyfire: 1
+  mp_flashlight: 1
+  mp_footsteps: 1
+  mp_autocrosshair: 1
+  sv_pausable: 0
+  sv_alltalk: 0
+  mp_fadetoblack: 0
+  mp_autokick: 1
+  # Logs nach garrysmod/logs/
+  log: "on"
+  sv_logfile: 1
+  mp_logmessages: 1
+
+# TTT: Spielerzahlen und Karma (aus der alten AMP-Instanz uebernommen)
+gmod_ttt_convars:
+  ttt_minimum_players: 2
+  ttt_traitor_pct: 0.33
+  ttt_traitor_max: 32
+  ttt_detective_pct: 0.13
+  ttt_detective_max: 32
+  ttt_detective_min_players: 5
+  ttt_detective_karma_min: 600
+  ttt_karma: 1
+  ttt_karma_strict: 1
+  ttt_karma_starting: 1000
+  ttt_karma_max: 1000
+  ttt_karma_ratio: 0.001
+  ttt_karma_kill_penalty: 150
+  ttt_karma_round_increment: 5
+  ttt_karma_clean_bonus: 30
+  ttt_karma_traitordmg_ratio: 0.0003
+  ttt_karma_traitorkill_bonus: 40
+  ttt_karma_low_autokick: 1
+  ttt_karma_low_amount: 300
+  ttt_karma_low_ban: 0
+  ttt_karma_low_ban_minutes: 60
+  ttt_karma_persist: 1
+  ttt_karma_clean_half: 0.25
+
+# ------------------------------------------------------------------ Updates
+# Taeglich: Server stoppen, per steamcmd aktualisieren, starten (Workshop laedt beim Start neu)
+gmod_update_calendar: "*-*-* 05:00:00"
+
+# ------------------------------------------------------------------ Uebernahme alter Daten
+# Ordner auf dem Controller mit data/ulib, data/ulx und cfg/server.vdf.
+# Wird nur kopiert, wenn die Datei auf dem Server noch NICHT existiert.
+gmod_migration_dir: "{{ inventory_dir }}/../files/gmod"
+
+# ------------------------------------------------------------------ Game-Panel (nur lesen)
+gamepanel_ro_user: gamepanel-ro
+# Oeffentlicher Schluessel des Panels: legt die Rolle game_panel auf dem Controller ab
+gamepanel_pubkey_file: "{{ inventory_dir }}/../files/gamepanel/panel_ed25519.pub"
+gamepanel_ro_pubkey: "{{ lookup('ansible.builtin.file', gamepanel_pubkey_file, errors='ignore') | default('', true) | trim }}"
+
+# srcds beantwortet Statusabfragen (A2S) nur, wenn es an eine feste Adresse gebunden ist
+# (mit -ip 0.0.0.0 bleibt es stumm). Verkehr aus dem Tailnet wird lokal dorthin umgeleitet.
+gmod_bind_ip: "{{ ansible_host }}"

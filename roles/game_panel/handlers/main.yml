@@ -1,0 +1,10 @@
+---
+- name: systemd neu laden
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Game-Panel neu starten
+  ansible.builtin.service:
+    name: gamepanel
+    state: restarted
+  when: not ansible_check_mode

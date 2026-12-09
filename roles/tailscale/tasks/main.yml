@@ -1,0 +1,58 @@
+---
+- name: Tags pruefen
+  ansible.builtin.assert:
+    that:
+      - tailscale_tags | length > 0
+      - tailscale_tags | reject('match', '^tag:[a-z0-9-]+$') | list | length == 0
+    fail_msg: >-
+      {{ inventory_hostname }}: 'tailscale_tags' fehlt oder ist ungueltig.
+      In inventory/host_vars/{{ inventory_hostname }}.yml eintragen, z. B.
+      tailscale_tags: ["tag:gmod"]
+    quiet: true
+
+- name: TUN-Geraet im LXC sicherstellen
+  ansible.builtin.include_tasks: lxc_tun.yml
+  when: ansible_virtualization_type == "lxc"
+
+- name: Tailscale-Paketquelle
+  ansible.builtin.deb822_repository:
+    name: tailscale
+    types: deb
+    uris: https://pkgs.tailscale.com/stable/debian
+    suites: "{{ ansible_distribution_release }}"
+    components: main
+    signed_by: "https://pkgs.tailscale.com/stable/debian/{{ ansible_distribution_release }}.noarmor.gpg"
+  register: tailscale_repo
+
+- name: Paketlisten aktualisieren
+  ansible.builtin.apt:
+    update_cache: true
+  when: tailscale_repo is changed
+
+- name: Tailscale installieren
+  ansible.builtin.apt:
+    name: tailscale
+    state: present
+  # Im Testlauf existiert die Paketquelle noch nicht wirklich
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: tailscaled starten und beim Booten aktivieren
+  ansible.builtin.service:
+    name: tailscaled
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+- name: IP-Forwarding fuer den Subnet-Router
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_file: /etc/sysctl.d/99-tailscale.conf
+    reload: true
+  loop:
+    - net.ipv4.ip_forward
+    - net.ipv6.conf.all.forwarding
+  when: tailscale_advertise_routes | length > 0
+
+- name: Anmelden und Einstellungen angleichen
+  ansible.builtin.include_tasks: login.yml

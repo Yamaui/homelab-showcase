@@ -1,0 +1,17 @@
+#!/bin/bash
+# Verwaltet durch Ansible (Rolle vaultwarden)
+# Sichert Datenbank (konsistent per sqlite3 .backup), Schluessel und Anhaenge.
+set -euo pipefail
+daten={{ vaultwarden_dir }}/data
+ziel={{ vaultwarden_dir }}/backups
+zeit=$(date +%F_%H%M)
+
+[ -f "$daten/db.sqlite3" ] || { echo "Noch keine Datenbank - nichts zu sichern"; exit 0; }
+
+sqlite3 "$daten/db.sqlite3" ".backup '$ziel/db_$zeit.sqlite3'"
+gzip "$ziel/db_$zeit.sqlite3"
+tar czf "$ziel/dateien_$zeit.tar.gz" -C "$daten" \
+  --exclude='db.sqlite3*' --exclude='icon_cache' --exclude='tmp' .
+
+find "$ziel" -type f -mtime +{{ vaultwarden_backup_keep_days }} -delete
+echo "Gesichert: $ziel/*_$zeit.*"

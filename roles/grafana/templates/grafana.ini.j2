@@ -1,0 +1,52 @@
+; Verwaltet von Ansible (Rolle grafana) - Aenderungen hier gehen verloren.
+; Alles, was hier fehlt, kommt aus /usr/share/grafana/conf/defaults.ini.
+
+[paths]
+; Wie im Debian-Paket (/etc/default/grafana-server) - hier noetig fuer "grafana cli"
+data = /var/lib/grafana
+logs = /var/log/grafana
+plugins = /var/lib/grafana/plugins
+provisioning = /etc/grafana/provisioning
+
+[server]
+http_addr =
+http_port = {{ grafana_port }}
+domain = {{ grafana_domain }}
+root_url = https://{{ grafana_domain }}/
+enforce_domain = false
+
+[security]
+admin_user = {{ grafana_admin_user }}
+admin_password = """{{ grafana_admin_password }}"""
+; Anmeldung laeuft ueber HTTPS (Caddy) -> Cookies nur verschluesselt
+cookie_secure = true
+cookie_samesite = lax
+disable_gravatar = true
+content_security_policy = true
+strict_transport_security = true
+
+[users]
+allow_sign_up = false
+allow_org_create = false
+
+[auth.anonymous]
+enabled = false
+
+[auth]
+; Schutz vor Passwort-Raten (Sperre nach mehreren Fehlversuchen)
+disable_brute_force_login_protection = false
+
+[snapshots]
+external_enabled = false
+
+[analytics]
+reporting_enabled = false
+check_for_updates = false
+check_for_plugin_updates = false
+
+[news]
+news_feed_enabled = false
+
+[log]
+mode = console
+level = warn

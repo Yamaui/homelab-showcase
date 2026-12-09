@@ -1,0 +1,16 @@
+# Verwaltet von Ansible (Rolle gitea_runner)
+log:
+  level: info
+runner:
+  file: {{ gitea_runner_home }}/.runner
+  capacity: {{ gitea_runner_capacity }}
+  timeout: 1h
+  labels: ["{{ gitea_runner_label }}:host"]
+  envs:
+    PATH: "{{ gitea_runner_venv }}/bin:/usr/local/bin:/usr/bin:/bin"
+    # Pruefungen brauchen das echte Vault-Passwort nicht
+    ANSIBLE_VAULT_PASSWORD_FILE: {{ gitea_runner_home }}/vault-dummy
+cache:
+  enabled: false
+host:
+  workdir_parent: {{ gitea_runner_home }}/work

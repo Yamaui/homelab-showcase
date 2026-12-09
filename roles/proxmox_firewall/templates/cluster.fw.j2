@@ -1,0 +1,5 @@
+# Verwaltet durch Ansible (Rolle proxmox_firewall)
+[OPTIONS]
+enable: {{ 1 if proxmox_firewall_enable else 0 }}
+policy_in: {{ proxmox_firewall_host_policy_in }}
+policy_out: ACCEPT

@@ -1,0 +1,19 @@
+# Verwaltet durch Ansible (Rolle hardening)
+Port {{ hardening_ssh_port }}
+
+PermitRootLogin {{ hardening_ssh_permit_root_login }}
+PasswordAuthentication {{ hardening_ssh_password_auth }}
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+PermitEmptyPasswords no
+
+MaxAuthTries {{ hardening_ssh_max_auth_tries }}
+LoginGraceTime 30
+ClientAliveInterval 300
+ClientAliveCountMax 2
+
+X11Forwarding no
+AllowAgentForwarding no
+PermitUserEnvironment no
+
+AllowUsers {{ hardening_ssh_allow_users | join(' ') }}

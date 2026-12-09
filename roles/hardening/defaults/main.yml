@@ -1,0 +1,41 @@
+---
+# --- SSH ---
+hardening_ssh_port: 22
+hardening_ssh_permit_root_login: "no"
+hardening_ssh_password_auth: "no"
+hardening_ssh_max_auth_tries: 3
+# Nur diese Benutzer dürfen sich per SSH anmelden
+hardening_ssh_allow_users:
+  - "{{ admin_user }}"
+
+# --- Automatische Sicherheitsupdates ---
+hardening_auto_updates: true
+hardening_auto_reboot: false          # Neustarts lieber selbst planen
+hardening_auto_reboot_time: "04:00"
+
+# --- Logs begrenzen ---
+hardening_journald_max_use: 500M
+
+# --- Kernel-Einstellungen (nur VMs/Hosts, LXCs teilen den Host-Kernel) ---
+hardening_sysctl:
+  kernel.dmesg_restrict: 1
+  kernel.kptr_restrict: 2
+  net.ipv4.conf.all.rp_filter: 1
+  net.ipv4.conf.default.rp_filter: 1
+  net.ipv4.conf.all.accept_redirects: 0
+  net.ipv4.conf.default.accept_redirects: 0
+  net.ipv6.conf.all.accept_redirects: 0
+  net.ipv4.conf.all.send_redirects: 0
+  net.ipv4.conf.all.accept_source_route: 0
+  net.ipv4.tcp_syncookies: 1
+  net.ipv4.icmp_echo_ignore_broadcasts: 1
+
+# --- fail2ban ---
+# Nur sinnvoll für Maschinen, die aus dem Internet erreichbar sind (z. B. TTT-VM).
+# In der Gruppe "public" automatisch aktiv, siehe group_vars/public.yml
+hardening_fail2ban: false
+
+# --- Unnötige Pakete entfernen ---
+hardening_remove_packages:
+  - telnet
+  - rsh-client

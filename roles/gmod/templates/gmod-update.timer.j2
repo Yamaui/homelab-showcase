@@ -1,0 +1,10 @@
+# Verwaltet durch Ansible (Rolle gmod)
+[Unit]
+Description=Garry's Mod taeglich aktualisieren
+
+[Timer]
+OnCalendar={{ gmod_update_calendar }}
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

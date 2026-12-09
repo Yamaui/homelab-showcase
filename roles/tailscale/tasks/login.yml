@@ -1,0 +1,118 @@
+---
+- name: Tailscale-Status abfragen
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status_raw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Status auswerten
+  ansible.builtin.set_fact:
+    tailscale_status: >-
+      {{ tailscale_status_raw.stdout | from_json
+         if (tailscale_status_raw.rc == 0 and tailscale_status_raw.stdout is match('\s*\{'))
+         else {'BackendState': 'NichtErreichbar'} }}
+
+- name: Gemeinsame Einstellungen zusammenstellen
+  ansible.builtin.set_fact:
+    tailscale_common_args:
+      - "--hostname={{ tailscale_hostname }}"
+      - "--advertise-routes={{ tailscale_advertise_routes | join(',') }}"
+      - "--accept-routes={{ tailscale_accept_routes | bool | lower }}"
+      - "--accept-dns={{ tailscale_accept_dns | bool | lower }}"
+      - "--ssh={{ tailscale_ssh | bool | lower }}"
+
+# ------------------------------------------------------------------ Erstanmeldung
+- name: Anmeldeschluessel vorhanden?
+  ansible.builtin.assert:
+    that: tailscale_authkey | length > 0
+    fail_msg: >-
+      Kein Tailscale-Schluessel. Eintragen mit:
+      ansible-vault edit inventory/group_vars/all/vault.yml
+      -> vault_tailscale_authkey: "tskey-client-..."
+    quiet: true
+  when: tailscale_status.BackendState != 'Running'
+
+- name: Erstanmeldung
+  when: tailscale_status.BackendState != 'Running'
+  block:
+    - name: Schluessel vorbereiten (OAuth-Client -> dauerhaft, vorab genehmigt)
+      ansible.builtin.set_fact:
+        tailscale_authkey_final: >-
+          {{ tailscale_authkey ~ '?ephemeral=false&preauthorized=true'
+             if (tailscale_authkey is match('tskey-client-') and '?' not in tailscale_authkey)
+             else tailscale_authkey }}
+      no_log: true
+
+    - name: Bei Tailscale anmelden
+      ansible.builtin.command:
+        argv: >-
+          {{ ['tailscale', 'up',
+              '--auth-key=' ~ tailscale_authkey_final,
+              '--advertise-tags=' ~ (tailscale_tags | join(','))]
+             + tailscale_common_args
+             + (['--login-server=' ~ tailscale_login_server] if tailscale_login_server else []) }}
+      register: tailscale_login
+      changed_when: true
+      no_log: true
+      # Im Hintergrund: beim Start von Tailscale kann die laufende SSH-Verbindung haengen
+      async: 180
+      poll: 5
+
+  rescue:
+    - name: Anmeldung fehlgeschlagen
+      ansible.builtin.fail:
+        msg: >-
+          tailscale up ist fehlgeschlagen:
+          {{ (ansible_failed_result.stderr | default(ansible_failed_result.msg | default('')))
+             | replace(tailscale_authkey, '***') }}
+          | Haeufige Ursachen: Schluessel abgelaufen/widerrufen, Tag fehlt in 'tagOwners'
+          oder ist dem OAuth-Client nicht zugeordnet, keine Internetverbindung.
+
+# ------------------------------------------------------------------ Bereits angemeldet
+- name: Einstellungen angleichen
+  when: tailscale_status.BackendState == 'Running'
+  block:
+    - name: Aktuelle Einstellungen lesen
+      ansible.builtin.command: tailscale debug prefs
+      register: tailscale_prefs_raw
+      changed_when: false
+      check_mode: false
+
+    - name: Abweichungen ermitteln
+      ansible.builtin.set_fact:
+        tailscale_drift: >-
+          {{ (p.Hostname | default('')) != tailscale_hostname
+             or (p.AdvertiseRoutes | default([], true) | sort) != (tailscale_advertise_routes | sort)
+             or (p.RouteAll | default(false)) != (tailscale_accept_routes | bool)
+             or (p.CorpDNS | default(true)) != (tailscale_accept_dns | bool)
+             or (p.RunSSH | default(false)) != (tailscale_ssh | bool) }}
+      vars:
+        p: "{{ tailscale_prefs_raw.stdout | from_json }}"
+
+    - name: Einstellungen per 'tailscale set' anpassen
+      ansible.builtin.command:
+        argv: "{{ ['tailscale', 'set'] + tailscale_common_args }}"
+      changed_when: true
+      when: tailscale_drift | bool
+
+    - name: Tags vergleichen
+      ansible.builtin.debug:
+        msg: >-
+          ACHTUNG: Tags im Tailnet {{ tailscale_status.Self.Tags | default([]) }},
+          gewuenscht {{ tailscale_tags }}. Tags lassen sich nicht per 'tailscale set' aendern:
+          in der Admin-Konsole anpassen (Machines -> Edit ACL tags) oder Geraet entfernen
+          und die Rolle erneut laufen lassen.
+      when: (tailscale_status.Self.Tags | default([]) | sort) != (tailscale_tags | sort)
+
+# ------------------------------------------------------------------ Ergebnis
+- name: Tailnet-Adresse abfragen
+  ansible.builtin.command: tailscale ip -4
+  register: tailscale_ip
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Tailnet-Adresse anzeigen
+  ansible.builtin.debug:
+    msg: "{{ tailscale_hostname }}: {{ tailscale_ip.stdout | default('noch keine', true) }}  Tags: {{ tailscale_tags | join(', ') }}"

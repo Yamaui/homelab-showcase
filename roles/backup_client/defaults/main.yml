@@ -1,0 +1,26 @@
+---
+# Ziel des Backups. Solange nicht gesetzt, wird restic nur installiert.
+# Beispiele:
+#   restic_repository: "sftp:backup@192.168.1.xxx:/backups/{{ inventory_hostname }}"
+#   restic_repository: "rest:http://192.168.1.xxx:8000/{{ inventory_hostname }}"
+# restic_repository: ""
+restic_password: "{{ vault_restic_password | default('') }}"
+
+restic_paths:
+  - /etc
+  - /home
+  - /root
+  - /opt
+  - /srv
+  - /var/backups      # u. a. die PostgreSQL-Dumps
+restic_excludes:
+  - "**/.cache"
+  - "**/node_modules"
+  - "**/venv"
+  - "**/.venv"
+  - "**/__pycache__"
+
+restic_backup_time: "03:15"
+restic_keep_daily: 7
+restic_keep_weekly: 4
+restic_keep_monthly: 6

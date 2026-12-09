@@ -1,0 +1,54 @@
+---
+# GoodWe-Logger (Wechselrichter -> PostgreSQL/TimescaleDB) und Wetter (Open-Meteo).
+# Ersetzt den alten goodwe.service aus dem Home-Verzeichnis.
+
+pv_logger_inverter_ip: 192.168.1.84
+pv_logger_interval: 120          # Sekunden zwischen zwei Ablesungen
+pv_logger_dir: /opt/pv-logger
+pv_logger_user: pvlogger
+
+# Datenbank (lokal). Das Passwort von pv_user kommt aus dem Vault und wird von
+# dieser Rolle in PostgreSQL gesetzt.
+pv_logger_db: pv
+pv_logger_db_user: pv_user
+pv_logger_db_password: "{{ vault_postgres_passwords.pv_user | default('') }}"
+
+# Spalte in inverter_data -> Sensor der goodwe-Bibliothek.
+# Neue Zeile = neue Spalte (wird per ALTER TABLE ... ADD COLUMN IF NOT EXISTS angelegt).
+# zaehler: true -> Zaehlerstand (kWh); 0/negativ wird als NULL gespeichert,
+# damit ein Ausreisser keine Tagessumme verfaelscht.
+pv_logger_columns:
+  # bisherige Spalten (unveraendert)
+  - { column: pv_power_w, sensor: ppv }
+  - { column: grid_power_w, sensor: pgrid }              # nur Wechselrichter-AC, NICHT der Netzanschluss
+  - { column: battery_power_w, sensor: pbattery1 }       # + entladen / - laden
+  - { column: battery_soc, sensor: battery_soc }
+  - { column: load_power_w, sensor: load_ptotal }
+  - { column: temperature, sensor: temperature }
+  # neu ab Dez 2026
+  - { column: meter_power_w, sensor: meter_active_power_total }  # Smart Meter: + Einspeisung / - Bezug
+  - { column: house_power_w, sensor: house_consumption }
+  - { column: e_pv_total_kwh, sensor: e_total, zaehler: true }
+  - { column: e_load_total_kwh, sensor: e_load_total, zaehler: true }
+  - { column: e_import_total_kwh, sensor: meter_e_total_imp, zaehler: true }
+  - { column: e_export_total_kwh, sensor: meter_e_total_exp, zaehler: true }
+  - { column: e_bat_charge_total_kwh, sensor: e_bat_charge_total, zaehler: true }
+  - { column: e_bat_discharge_total_kwh, sensor: e_bat_discharge_total, zaehler: true }
+
+# Alter Dienst, der abgeloest wird (wird gestoppt und deaktiviert, Dateien bleiben)
+pv_logger_old_service: goodwe
+
+# ---------------------------------------------------------------- Wetter
+pv_weather: true
+pv_weather_latitude: 52.52
+pv_weather_longitude: 13.40
+# Stuendlich: die letzten 2 Tage (Ist) und die naechsten 2 Tage (Prognose)
+pv_weather_calendar: "*-*-* *:05:00"
+
+# ---------------------------------------------------------------- Wallbox
+# GoodWe HCA G2 ueber Modbus TCP (in SolarGo unter Kommunikation -> Wallbox aktiv).
+# Leer lassen = keine Wallbox. Die Box erlaubt nur 2 Modbus-Verbindungen
+# (1x SEMS-Cloud, 1x wir) - kein weiteres Programm parallel anbinden.
+pv_wallbox_ip: ""
+pv_wallbox_unit: 247
+pv_wallbox_interval: 30      # Sekunden

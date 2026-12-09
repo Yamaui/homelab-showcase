@@ -1,0 +1,29 @@
+---
+# Ergaenzt contrib/non-free, ohne die vorhandene debian.sources anzufassen.
+- name: Debian contrib/non-free aktivieren
+  ansible.builtin.deb822_repository:
+    name: debian-nonfree
+    types: deb
+    uris: http://deb.debian.org/debian
+    suites:
+      - "{{ ansible_distribution_release }}"
+      - "{{ ansible_distribution_release }}-updates"
+    components: "{{ debian_nonfree_components }}"
+    signed_by: /usr/share/keyrings/debian-archive-keyring.gpg
+  register: debian_nonfree_repo
+
+- name: Debian contrib/non-free (Sicherheitsupdates) aktivieren
+  ansible.builtin.deb822_repository:
+    name: debian-nonfree-security
+    types: deb
+    uris: http://security.debian.org/debian-security
+    suites:
+      - "{{ ansible_distribution_release }}-security"
+    components: "{{ debian_nonfree_components }}"
+    signed_by: /usr/share/keyrings/debian-archive-keyring.gpg
+  register: debian_nonfree_security_repo
+
+- name: Paketlisten aktualisieren
+  ansible.builtin.apt:
+    update_cache: true
+  when: debian_nonfree_repo.changed or debian_nonfree_security_repo.changed

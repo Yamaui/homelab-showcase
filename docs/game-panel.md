@@ -1,0 +1,34 @@
+# Game-Panel (LXC `panel`, 192.168.1.165)
+
+Lesendes Web-Panel aus dem Repo `Yamaui/game-panel`. Nur im Heimnetz (unterwegs ueber Tailscale/tsrouter):
+**http://192.168.1.165:8080**
+
+| | |
+|---|---|
+| Code | `/opt/gamepanel/src` (git), venv `/opt/gamepanel/venv` |
+| Konfiguration | `/etc/gamepanel/config.yaml` (aus Ansible), Schluessel `/etc/gamepanel/keys/` |
+| Daten | `/var/lib/gamepanel/gamepanel.db` (Server-Eintraege inkl. RCON-Passwort) |
+| Dienst | `systemctl status gamepanel`, `journalctl -u gamepanel` |
+| Update | `gamepanel_version` (Branch/Tag) aendern -> "Homelab ausrollen", Tags `game_panel` |
+
+## Geheimnisse (Vault)
+```bash
+openssl rand -base64 48 | tr -d '\n'; echo          # -> vault_gamepanel_secret_key
+python3 -c 'import getpass,hashlib,secrets;p=getpass.getpass("Panel-Passwort: ");s=secrets.token_hex(16);print("pbkdf2_sha256$240000$%s$%s"%(s,hashlib.pbkdf2_hmac("sha256",p.encode(),bytes.fromhex(s),240000).hex()))'
+                                                     # -> vault_gamepanel_password_hash
+```
+
+## Zusammenspiel mit den Spiele-VMs
+1. Rolle `game_panel` erzeugt den SSH-Schluessel und legt den oeffentlichen Teil unter
+   `files/gamepanel/panel_ed25519.pub` auf dem Controller ab (committen!).
+2. Rolle `gmod` traegt ihn auf der Spiele-VM fuer `gamepanel-ro` ein (nur SFTP, nur lesen).
+3. RCON (TCP 27015) ist auf der Spiele-VM nur von `panel` erlaubt (`group_vars/gmod.yml`).
+
+## Server im Panel anlegen (GMod)
+| Feld | Wert |
+|---|---|
+| Adresse | 192.168.1.190 |
+| Zugriff | ssh, Benutzer `gamepanel-ro` |
+| Log | `garrysmod/console.log` |
+| Query-/RCON-Port | 27015 |
+| RCON-Passwort | aus dem Vault (`vault_gmod_rcon_password`) |

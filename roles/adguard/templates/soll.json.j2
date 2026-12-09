@@ -1,0 +1,27 @@
+{# Sollzustand fuer abgleich.py - verwaltet von Ansible (Rolle adguard) #}
+{%- set namen = {} -%}
+{%- for h in groups['all'] | sort -%}
+{%-   if hostvars[h].ansible_host is defined
+        and hostvars[h].ansible_host | regex_search('^\d+\.\d+\.\d+\.\d+$') -%}
+{%-     set _ = namen.update({h ~ '.' ~ adguard_local_domain: hostvars[h].ansible_host}) -%}
+{%-   endif -%}
+{%- endfor -%}
+{%- for n, ip in adguard_extra_names.items() -%}
+{%-   set _ = namen.update({n ~ '.' ~ adguard_local_domain: ip}) -%}
+{%- endfor -%}
+{{ {
+  'web_port': adguard_web_port | int,
+  'dns_port': adguard_dns_port | int,
+  'dns': {
+    'upstream_dns': adguard_upstream_dns,
+    'bootstrap_dns': adguard_bootstrap_dns,
+    'local_ptr_upstreams': adguard_local_ptr_upstreams,
+    'use_private_ptr_resolvers': true,
+    'resolve_clients': true,
+    'dnssec_enabled': true,
+  },
+  'filters': adguard_filters,
+  'local_domain': adguard_local_domain,
+  'local_network': adguard_local_network,
+  'names': namen,
+} | to_nice_json }}

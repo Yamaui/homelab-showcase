@@ -1,0 +1,15 @@
+# Verwaltet von Ansible (Rolle pv_logger)
+[Unit]
+Description=Wetter von Open-Meteo in die PV-Datenbank
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User={{ pv_logger_user }}
+EnvironmentFile=/etc/pv-logger/db.env
+ExecStart={{ pv_logger_dir }}/pv_wetter.py
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

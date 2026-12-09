@@ -1,0 +1,27 @@
+---
+- name: systemd neu laden
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: GMod neu starten
+  ansible.builtin.service:
+    name: gmod
+    state: restarted
+  when: not ansible_check_mode
+
+- name: SSH-Konfiguration pruefen
+  ansible.builtin.command: sshd -t
+  changed_when: false
+  listen: gmod_ssh_reload
+
+- name: SSH neu starten
+  ansible.builtin.service:
+    name: ssh
+    state: restarted
+  listen: gmod_ssh_reload
+
+- name: Tailnet-Umleitung neu laden
+  ansible.builtin.service:
+    name: gmod-nat
+    state: restarted
+  when: not ansible_check_mode

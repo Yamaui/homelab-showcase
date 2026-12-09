@@ -1,0 +1,9 @@
+---
+# Ansible-Erweiterungen (Collections)
+# Installieren/aktualisieren:
+#   ansible-galaxy collection install -r requirements.yml --upgrade
+collections:
+  - name: community.general     # ufw, timezone, locale_gen, pipx ...
+  - name: ansible.posix         # authorized_key, sysctl
+  - name: community.postgresql  # Datenbanken, Benutzer, pg_hba
+  - name: community.docker      # Container (z. B. cAdvisor)

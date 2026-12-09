@@ -1,0 +1,66 @@
+---
+# srcds lauscht nur auf der LAN-Adresse. Pakete, die ueber Tailscale (vom VPS) an die
+# Tailnet-Adresse kommen, werden lokal auf die LAN-Adresse umgeschrieben.
+- name: nftables installieren
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+
+- name: Ordner fuer nftables-Regeln
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    mode: "0755"
+
+- name: Umleitungsregel
+  ansible.builtin.copy:
+    dest: /etc/nftables.d/gmod-nat.nft
+    mode: "0644"
+    validate: nft -c -f %s
+    content: |
+      #!/usr/sbin/nft -f
+      # Verwaltet durch Ansible (Rolle gmod) - Tailnet -> srcds auf der LAN-Adresse
+      table ip gmod_nat
+      delete table ip gmod_nat
+
+      table ip gmod_nat {
+      	chain prerouting {
+      		type nat hook prerouting priority dstnat; policy accept;
+      		iifname "tailscale0" udp dport {{ gmod_port }} dnat to {{ gmod_bind_ip }}:{{ gmod_port }} comment "gmod"
+      	}
+      }
+  notify: Tailnet-Umleitung neu laden
+
+- name: Dienst fuer die Umleitung
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/gmod-nat.service
+    mode: "0644"
+    content: |
+      # Verwaltet durch Ansible (Rolle gmod)
+      [Unit]
+      Description=GMod: Tailnet-Verkehr auf die LAN-Adresse umleiten
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/nftables.d/gmod-nat.nft
+      ExecReload=/usr/sbin/nft -f /etc/nftables.d/gmod-nat.nft
+      ExecStop=/usr/sbin/nft delete table ip gmod_nat
+
+      [Install]
+      WantedBy=multi-user.target
+  notify:
+    - systemd neu laden
+    - Tailnet-Umleitung neu laden
+
+- name: Handler ausfuehren
+  ansible.builtin.meta: flush_handlers
+
+- name: Umleitung aktivieren
+  ansible.builtin.service:
+    name: gmod-nat
+    state: started
+    enabled: true
+  when: not ansible_check_mode

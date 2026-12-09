@@ -1,0 +1,3 @@
+---
+# Hier legt die Rolle die Ziel-Listen ab (Prometheus liest sie per file_sd)
+prometheus_targets_dir: /etc/prometheus/file_sd

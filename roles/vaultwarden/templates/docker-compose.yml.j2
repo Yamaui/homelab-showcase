@@ -1,0 +1,11 @@
+# Verwaltet durch Ansible (Rolle vaultwarden)
+services:
+  vaultwarden:
+    image: {{ vaultwarden_image }}
+    container_name: vaultwarden
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    ports:
+      - "{{ vaultwarden_port }}:80"

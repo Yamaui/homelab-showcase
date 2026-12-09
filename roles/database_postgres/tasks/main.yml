@@ -1,0 +1,85 @@
+---
+- name: PostgreSQL installieren
+  ansible.builtin.apt:
+    name:
+      - postgresql
+      - postgresql-contrib
+      - python3-psycopg2      # wird von Ansible selbst benoetigt
+    state: present
+
+- name: TimescaleDB einrichten
+  ansible.builtin.include_tasks: timescaledb.yml
+  when: postgres_timescaledb | bool
+
+- name: TimescaleDB einrichten
+  ansible.builtin.include_tasks: timescaledb.yml
+  when: postgres_timescaledb | bool
+
+- name: Einstellungen schreiben (conf.d)
+  ansible.builtin.template:
+    src: 90-ansible.conf.j2
+    dest: "/etc/postgresql/{{ postgres_version }}/main/conf.d/90-ansible.conf"
+    owner: postgres
+    group: postgres
+    mode: "0644"
+  notify: postgresql neu starten
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Netzwerk-Zugriff erlauben (pg_hba.conf)
+  community.postgresql.postgresql_pg_hba:
+    dest: "/etc/postgresql/{{ postgres_version }}/main/pg_hba.conf"
+    contype: host
+    databases: all
+    users: all
+    source: "{{ item }}"
+    method: scram-sha-256
+  loop: "{{ postgres_allowed_sources }}"
+  notify: postgresql neu laden
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: PostgreSQL aktivieren
+  ansible.builtin.service:
+    name: postgresql
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+# Handler jetzt ausfuehren, damit die Einstellungen vor dem Anlegen der DBs gelten
+- name: Ausstehende Neustarts ausfuehren
+  ansible.builtin.meta: flush_handlers
+
+- name: Benutzer anlegen
+  community.postgresql.postgresql_user:
+    name: "{{ item.name }}"
+    password: "{{ item.password | default(omit) }}"
+    role_attr_flags: "{{ item.flags | default(omit) }}"
+  become: true
+  become_user: postgres
+  loop: "{{ postgres_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Datenbanken anlegen ({{ postgres_locale }})
+  community.postgresql.postgresql_db:
+    name: "{{ item.name }}"
+    owner: "{{ item.owner | default('postgres') }}"
+    encoding: UTF-8
+    lc_collate: "{{ postgres_locale }}"
+    lc_ctype: "{{ postgres_locale }}"
+    template: template0
+  become: true
+  become_user: postgres
+  loop: "{{ postgres_databases }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: not ansible_check_mode
+
+- name: Exporter einrichten
+  ansible.builtin.include_tasks: exporter.yml
+  when: postgres_exporter | bool
+
+- name: Taegliche Dumps einrichten
+  ansible.builtin.include_tasks: backup.yml
+  when: postgres_backup | bool

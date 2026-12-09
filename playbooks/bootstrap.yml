@@ -1,0 +1,13 @@
+---
+# Erster Lauf auf einer neuen Maschine – als root, da der Admin-Benutzer noch fehlt.
+# Legt Benutzer, SSH-Key und sudo an. Danach läuft alles als admin über site.yml.
+#
+#   ansible-playbook playbooks/bootstrap.yml --limit <host>
+- name: Neue Maschine vorbereiten
+  hosts: all:!proxmox_nodes
+  remote_user: root
+  vars:
+    ansible_user: root
+  become: false
+  roles:
+    - common

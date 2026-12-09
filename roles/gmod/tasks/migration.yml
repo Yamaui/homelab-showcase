@@ -1,0 +1,37 @@
+---
+- name: Gibt es Daten zur Uebernahme?
+  ansible.builtin.stat:
+    path: "{{ gmod_migration_dir }}"
+  delegate_to: localhost
+  become: false
+  register: gmod_migration
+
+- name: Daten uebernehmen
+  when: gmod_migration.stat.exists
+  block:
+    - name: Zielordner anlegen
+      ansible.builtin.file:
+        path: "{{ gmod_dir }}/garrysmod/{{ item }}"
+        state: directory
+        owner: "{{ steamcmd_user }}"
+        group: "{{ steamcmd_user }}"
+        mode: "0755"
+      loop:
+        - cfg
+        - data/ulib
+        - data/ulx
+
+    # force: false -> nur beim ersten Mal; spaetere Aenderungen im Spiel bleiben erhalten
+    - name: ULX-/ULib-Daten und Addon-Einstellungen kopieren
+      ansible.builtin.copy:
+        src: "{{ gmod_migration_dir }}/{{ item }}"
+        dest: "{{ gmod_dir }}/garrysmod/{{ item }}"
+        owner: "{{ steamcmd_user }}"
+        group: "{{ steamcmd_user }}"
+        mode: "0644"
+        force: false
+      loop: >-
+        {{ (query('ansible.builtin.fileglob', gmod_migration_dir ~ '/data/ulib/*')
+            + query('ansible.builtin.fileglob', gmod_migration_dir ~ '/data/ulx/*')
+            + query('ansible.builtin.fileglob', gmod_migration_dir ~ '/cfg/*'))
+           | map('regex_replace', '^' ~ (gmod_migration_dir | realpath | regex_escape) ~ '/', '') | list }}

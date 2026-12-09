@@ -1,0 +1,12 @@
+---
+proxmox_base_repo_suite: trixie
+proxmox_base_upgrade: false
+proxmox_base_packages:
+  - htop
+  - tmux
+  - curl
+  - iotop
+  - lm-sensors
+  - prometheus-node-exporter
+# 8 GiB in Bytes, 0 = ZFS-Standard (50 % RAM)
+proxmox_base_zfs_arc_max: 8589934592

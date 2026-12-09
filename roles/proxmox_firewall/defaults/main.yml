@@ -1,0 +1,9 @@
+---
+# Schaltet die Proxmox-Firewall auf Datacenter-Ebene ein.
+# Erst auf true setzen, wenn die Regeln für die Gäste geprüft sind.
+proxmox_firewall_enable: false
+
+# Eingangs-Policy für die Proxmox-HOSTS selbst.
+# ACCEPT = Hosts bleiben erreichbar wie bisher (kein Aussperren möglich).
+# Die Gäste (LXCs/VMs) haben ihre eigene Policy (DROP) in ihrer .fw-Datei.
+proxmox_firewall_host_policy_in: ACCEPT

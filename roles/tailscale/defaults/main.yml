@@ -1,0 +1,37 @@
+---
+# ------------------------------------------------------------------ Anmeldung
+# Der Schluessel kommt aus dem Vault (inventory/group_vars/all/vault.yml), nie ins Repo.
+#   tskey-client-...  OAuth-Client-Secret (empfohlen): laeuft nicht ab, jeder Host
+#                     bekommt nur die Tags aus seinem tailscale_tags.
+#   tskey-auth-...    normaler Auth-Key: max. 90 Tage gueltig. ACHTUNG: Hat der Key
+#                     mehrere Tags, bekommt JEDES Geraet ALLE diese Tags.
+#                     Dann einen Key pro Tag anlegen und pro Host setzen, z. B.
+#                     tailscale_authkey: "{{ vault_tailscale_authkeys.gmod }}"
+tailscale_authkey: "{{ vault_tailscale_authkey | default('') }}"
+
+# ------------------------------------------------------------------ Pro Maschine (host_vars)
+# Pflicht: Tags dieser Maschine, z. B. ["tag:gmod"]
+tailscale_tags: []
+
+# Name im Tailnet
+tailscale_hostname: "{{ inventory_hostname }}"
+
+# Subnet-Router: Netze freigeben, z. B. ["{{ home_network }}"]
+# -> schaltet IP-Forwarding ein
+tailscale_advertise_routes: []
+
+# Routen anderer Geraete nutzen (fuer Server aus lassen)
+tailscale_accept_routes: false
+
+# Tailnet-DNS (MagicDNS) uebernehmen? Aus = /etc/resolv.conf bleibt unveraendert.
+tailscale_accept_dns: false
+
+# Tailscale SSH (aus: wir nutzen normales SSH mit Keys)
+tailscale_ssh: false
+
+# Leer = tailscale.com. Nur fuer Headscale o. Ae. eine URL eintragen.
+tailscale_login_server: ""
+
+# LXC ohne /dev/net/tun: auf dem Proxmox-Node automatisch nachruesten
+# (setzt einen dev-Eintrag und startet den Container EINMAL neu)
+tailscale_lxc_fix_tun: true

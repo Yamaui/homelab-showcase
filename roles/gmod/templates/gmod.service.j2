@@ -1,0 +1,28 @@
+# Verwaltet durch Ansible (Rolle gmod)
+[Unit]
+Description=Garry's Mod Server ({{ gmod_hostname }})
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ steamcmd_user }}
+Group={{ steamcmd_user }}
+WorkingDirectory={{ gmod_dir }}
+Environment=LD_LIBRARY_PATH={{ gmod_dir }}:{{ gmod_dir }}/bin/linux64
+Environment=SteamAppId=4000
+# -condebug schreibt garrysmod/console.log (fuer Fehleranalyse/Game-Panel)
+# -ip: feste LAN-Adresse (sonst 127.0.1.1 bzw. mit 0.0.0.0 keine A2S-Antworten); Tailnet -> gmod-nat
+ExecStart={{ gmod_dir }}/bin/linux64/srcds -game garrysmod -console -usercon -nobreakpad -nohltv -condebug -ip {{ gmod_bind_ip }} \
+  -port {{ gmod_port }} +clientport {{ gmod_client_port }} \
+  +maxplayers {{ gmod_maxplayers }} +gamemode {{ gmod_gamemode }} +map {{ gmod_map }} \
+  +host_workshop_collection {{ gmod_workshop_collection }}{% if gmod_gslt %} +sv_setsteamaccount {{ gmod_gslt }}{% endif %}{% if gmod_extra_args %} {{ gmod_extra_args }}{% endif %}
+
+KillSignal=SIGINT
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=15
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,34 @@
+---
+# Erzeugt aus dem Inventar die Listen, welche Maschinen Prometheus abfragen soll.
+# Prometheus liest sie per file_sd (Rolle prometheus) und merkt Aenderungen selbst.
+# Maschinen in "extern" (VPS) sind nur ueber das Tailnet erreichbar: sie kommen nur dazu,
+# wenn dieser Prometheus-Host selbst in der Gruppe "tailscale" ist.
+- name: Ordner fuer Ziel-Listen
+  ansible.builtin.file:
+    path: "{{ prometheus_targets_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Ziel-Listen schreiben
+  ansible.builtin.template:
+    src: targets.json.j2
+    dest: "{{ prometheus_targets_dir }}/{{ item.name }}.json"
+    mode: "0644"
+  vars:
+    target_hosts: >-
+      {{ item.hosts if inventory_hostname in (groups['tailscale'] | default([]))
+         else item.hosts | difference(groups['extern'] | default([])) }}
+    target_port: "{{ item.port }}"
+  loop:
+    - { name: node, port: 9100, hosts: "{{ groups['all'] }}" }
+    - { name: postgres, port: 9187, hosts: "{{ groups['databases'] | default([]) }}" }
+    - name: cadvisor
+      port: 8080
+      hosts: >-
+        {{ groups['docker_hosts'] | default([])
+           | map('extract', hostvars) | selectattr('docker_cadvisor', 'defined')
+           | selectattr('docker_cadvisor') | map(attribute='inventory_hostname') | list }}
+    # Proxmox: Ziel ist die Node selbst (ohne Port), abgefragt ueber den pve-exporter
+    - { name: pve, port: "", hosts: "{{ groups['proxmox_nodes'] | default([]) }}" }
+  loop_control:
+    label: "{{ item.name }}"

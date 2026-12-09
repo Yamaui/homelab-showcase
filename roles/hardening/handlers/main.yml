@@ -1,0 +1,26 @@
+---
+# Beide Handler hören auf "ssh_reload" und laufen in dieser Reihenfolge:
+# erst prüfen, dann neu laden. Schlägt die Prüfung fehl, bricht Ansible ab.
+- name: SSH-Konfiguration prüfen
+  ansible.builtin.command: sshd -t
+  changed_when: false
+  listen: ssh_reload
+
+# "restarted" statt "reloaded": Debian 13 startet SSH über ssh.socket.
+# Ein Reload scheitert dort ("Cannot bind any address"), ein Restart nicht.
+# Bestehende SSH-Sitzungen bleiben beim Restart erhalten.
+- name: SSH neu starten
+  ansible.builtin.service:
+    name: ssh
+    state: restarted
+  listen: ssh_reload
+
+- name: journald neu starten
+  ansible.builtin.service:
+    name: systemd-journald
+    state: restarted
+
+- name: fail2ban neu starten
+  ansible.builtin.service:
+    name: fail2ban
+    state: restarted

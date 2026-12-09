@@ -1,0 +1,23 @@
+---
+- name: Python-Werkzeuge installieren
+  ansible.builtin.apt:
+    name: "{{ python_dev_packages }}"
+    state: present
+
+- name: pipx-Werkzeuge fuer {{ admin_user }} installieren
+  community.general.pipx:
+    name: "{{ item }}"
+    state: present
+  become: true
+  become_user: "{{ admin_user }}"
+  loop: "{{ python_dev_pipx_packages }}"
+  when: not ansible_check_mode
+
+- name: pipx-Pfad in .profile eintragen
+  ansible.builtin.lineinfile:
+    path: "/home/{{ admin_user }}/.profile"
+    line: 'export PATH="$HOME/.local/bin:$PATH"'
+    create: true
+    owner: "{{ admin_user }}"
+    group: "{{ admin_user }}"
+    mode: "0644"

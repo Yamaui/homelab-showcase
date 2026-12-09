@@ -1,0 +1,10 @@
+---
+- name: Vaultwarden neu starten
+  community.docker.docker_compose_v2:
+    project_src: "{{ vaultwarden_dir }}"
+    state: restarted
+  when: not ansible_check_mode
+
+- name: systemd neu laden
+  ansible.builtin.systemd:
+    daemon_reload: true

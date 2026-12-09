@@ -1,0 +1,5 @@
+---
+# Ziel - solange nicht gesetzt, wird Alloy zwar installiert, aber nicht gestartet.
+# loki_url: "http://192.168.1.170:3100/loki/api/v1/push"
+log_shipper_labels:
+  host: "{{ inventory_hostname }}"

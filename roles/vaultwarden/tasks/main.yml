@@ -1,0 +1,85 @@
+---
+- name: Ordner
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ vaultwarden_dir }}", mode: "0750" }
+    - { path: "{{ vaultwarden_dir }}/data", mode: "0700" }
+    - { path: "{{ vaultwarden_dir }}/backups", mode: "0700" }
+
+- name: Einstellungen (.env)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ vaultwarden_dir }}/.env"
+    mode: "0600"
+  notify: Vaultwarden neu starten
+
+- name: docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ vaultwarden_dir }}/docker-compose.yml"
+    mode: "0644"
+
+- name: Vaultwarden starten
+  community.docker.docker_compose_v2:
+    project_src: "{{ vaultwarden_dir }}"
+    state: present
+    pull: missing
+  when: not ansible_check_mode
+
+# ---------------------------------------------------------------- Sicherung
+- name: sqlite3 fuer konsistente Sicherungen
+  ansible.builtin.apt:
+    name: sqlite3
+    state: present
+
+- name: Sicherungs-Skript
+  ansible.builtin.template:
+    src: vaultwarden-backup.sh.j2
+    dest: /usr/local/sbin/vaultwarden-backup
+    mode: "0750"
+
+- name: Sicherungs-Dienst und -Timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: vaultwarden-backup.service
+      content: |
+        # Verwaltet durch Ansible (Rolle vaultwarden)
+        [Unit]
+        Description=Vaultwarden sichern
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/vaultwarden-backup
+    - name: vaultwarden-backup.timer
+      content: |
+        # Verwaltet durch Ansible (Rolle vaultwarden)
+        [Unit]
+        Description=Vaultwarden taeglich sichern
+
+        [Timer]
+        OnCalendar={{ vaultwarden_backup_calendar }}
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  notify: systemd neu laden
+
+- name: Handler jetzt ausfuehren
+  ansible.builtin.meta: flush_handlers
+
+- name: Sicherungs-Timer aktivieren
+  ansible.builtin.service:
+    name: vaultwarden-backup.timer
+    state: started
+    enabled: true
+  when: not ansible_check_mode

@@ -1,0 +1,6 @@
+---
+- name: Runner neu starten
+  ansible.builtin.systemd_service:
+    name: gitea-runner
+    state: restarted
+    daemon_reload: true

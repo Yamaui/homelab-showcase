@@ -1,0 +1,19 @@
+# Verwaltet durch Ansible (Rolle edge) - Aenderungen in inventory/host_vars/{{ inventory_hostname }}.yml
+{% if edge_acme_email %}
+{
+	email {{ edge_acme_email }}
+}
+{% endif %}
+{% for site in edge_sites | selectattr('enabled', 'defined') | selectattr('enabled') %}
+
+{{ site.host }} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	reverse_proxy {{ site.upstream }}
+}
+{% endfor %}

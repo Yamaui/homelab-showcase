@@ -1,0 +1,32 @@
+---
+# AdGuard Home - DNS-Filter fuers Heimnetz und das Tailnet.
+# Installiert wird einmal die angegebene Version; Updates danach ueber die Oberflaeche.
+adguard_version: v0.107.80
+adguard_dir: /opt/AdGuardHome
+adguard_user: adguard
+
+adguard_web_port: 80
+adguard_dns_port: 53
+adguard_admin_user: admin
+adguard_admin_password: "{{ vault_adguard_password | default('') }}"
+
+# Verschluesselt (DoH); Bootstrap nur fuer das Aufloesen der DoH-Namen
+adguard_upstream_dns:
+  - https://dns.quad9.net/dns-query
+  - https://cloudflare-dns.com/dns-query
+adguard_bootstrap_dns: [9.9.9.9, 149.112.112.112, 1.1.1.1, 1.0.0.1]
+# Rueckwaertsaufloesung lokaler IPs (Geraetenamen in der Statistik) ueber die FritzBox
+adguard_local_ptr_upstreams: ["192.168.1.1"]
+
+# Filterlisten (fehlende werden ergaenzt, eigene aus der Oberflaeche bleiben)
+adguard_filters:
+  - { name: "HaGeZi Pro", url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt" }
+  - { name: "OISD Big", url: "https://big.oisd.nl" }
+  - { name: "EasyList Germany", url: "https://easylist.to/easylistgermany/easylistgermany.txt" }
+
+# Lokale Namen <host>.<domain> fuer alle Maschinen im Heimnetz (aus dem Inventar).
+# Nur Eintraege mit dieser Endung verwaltet Ansible; eigene Umschreibungen bleiben.
+adguard_local_domain: home
+adguard_local_network: "{{ home_network | default('192.168.1.0/24') }}"
+# Zusaetzliche Namen (Name ohne Domain -> IP), z. B. fritz: 192.168.1.1
+adguard_extra_names: {}

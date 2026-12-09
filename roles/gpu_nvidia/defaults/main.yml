@@ -1,0 +1,11 @@
+---
+# Nur VORBEREITEN. Den Treiber waehlen wir spaeter bewusst aus
+# (Pascal/P40 + GTX 1080 brauchen einen Treiber <= 580 / CUDA 12).
+# Beispiel spaeter: nvidia_driver_packages: [nvidia-driver, nvidia-smi]
+nvidia_driver_packages: []
+
+gpu_nvidia_prep_packages:
+  - build-essential
+  - dkms
+  - pciutils
+  - nvtop

@@ -1,0 +1,29 @@
+---
+# Pakete fuer jede Maschine
+common_packages:
+  - sudo
+  - curl
+  - wget
+  - ca-certificates
+  - gnupg
+  - htop
+  - tmux
+  - vim
+  - less
+  - git
+  - rsync
+  - jq
+  - unzip
+  - ncdu
+  - bind9-dnsutils
+  - bash-completion
+  - unattended-upgrades
+  - locales
+  - acl                  # noetig fuer become_user (postgres, steam ...)
+  - python3-debian       # fuer Ansible (deb822_repository)
+
+# Zusaetzliche Pakete pro Host/Gruppe (in host_vars/group_vars setzen)
+common_extra_packages: []
+
+# Beim Lauf alle Updates einspielen?
+common_dist_upgrade: true

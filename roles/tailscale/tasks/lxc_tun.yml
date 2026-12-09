@@ -1,0 +1,102 @@
+---
+# Tailscale braucht /dev/net/tun. Unprivilegierte LXCs haben das nicht.
+# Loesung ab Proxmox 8.1: Geraet per dev-Eintrag durchreichen (pct set <ID> --dev0 path=/dev/net/tun).
+
+- name: TUN-Geraet vorhanden?
+  ansible.builtin.stat:
+    path: /dev/net/tun
+  register: tailscale_tun
+
+- name: TUN nachruesten
+  when: not tailscale_tun.stat.exists
+  block:
+    - name: Ohne Automatik abbrechen
+      ansible.builtin.fail:
+        msg: >-
+          /dev/net/tun fehlt. Auf dem Proxmox-Node ausfuehren:
+          pct set {{ proxmox_vmid | default('<ID>') }} --dev0 path=/dev/net/tun
+          und danach  pct reboot {{ proxmox_vmid | default('<ID>') }}
+      when: not tailscale_lxc_fix_tun
+
+    - name: Proxmox-ID vorhanden?
+      ansible.builtin.assert:
+        that: proxmox_vmid is defined
+        fail_msg: "proxmox_vmid fehlt in inventory/host_vars/{{ inventory_hostname }}.yml"
+        quiet: true
+
+    - name: Node des Containers ermitteln
+      ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+      delegate_to: "{{ groups['proxmox_nodes'][0] }}"
+      become: false
+      register: tailscale_pve_resources
+      changed_when: false
+      check_mode: false
+
+    - name: Node merken
+      ansible.builtin.set_fact:
+        tailscale_pve_node: >-
+          {{ tailscale_pve_resources.stdout | from_json
+             | selectattr('vmid', 'equalto', proxmox_vmid | int)
+             | map(attribute='node') | first | default('') }}
+
+    - name: Container im Cluster gefunden?
+      ansible.builtin.assert:
+        that: tailscale_pve_node | length > 0
+        fail_msg: "Container {{ proxmox_vmid }} wurde im Proxmox-Cluster nicht gefunden."
+        quiet: true
+
+    - name: Container-Konfiguration lesen
+      ansible.builtin.command: >-
+        pvesh get /nodes/{{ tailscale_pve_node }}/lxc/{{ proxmox_vmid }}/config --output-format json
+      delegate_to: "{{ groups['proxmox_nodes'][0] }}"
+      become: false
+      register: tailscale_ct_config
+      changed_when: false
+      check_mode: false
+
+    - name: Freien dev-Platz bestimmen
+      ansible.builtin.set_fact:
+        tailscale_tun_configured: >-
+          {{ (tailscale_ct_config.stdout | from_json) | dict2items
+             | selectattr('key', 'match', '^dev[0-9]+$')
+             | map(attribute='value') | select('search', '/dev/net/tun')
+             | list | length > 0 }}
+        tailscale_dev_slot: >-
+          {{ range(10) | map('string') | map('regex_replace', '^', 'dev')
+             | reject('in', (tailscale_ct_config.stdout | from_json).keys() | list)
+             | first }}
+
+    - name: /dev/net/tun an den Container durchreichen
+      ansible.builtin.command: >-
+        pvesh set /nodes/{{ tailscale_pve_node }}/lxc/{{ proxmox_vmid }}/config
+        --{{ tailscale_dev_slot }} path=/dev/net/tun
+      delegate_to: "{{ groups['proxmox_nodes'][0] }}"
+      become: false
+      changed_when: true
+      when: not tailscale_tun_configured | bool
+
+    - name: Container neu starten
+      ansible.builtin.command: >-
+        pvesh create /nodes/{{ tailscale_pve_node }}/lxc/{{ proxmox_vmid }}/status/reboot
+      delegate_to: "{{ groups['proxmox_nodes'][0] }}"
+      become: false
+      changed_when: true
+
+    - name: Warten, bis der Container wieder erreichbar ist
+      ansible.builtin.wait_for_connection:
+        delay: 10
+        timeout: 180
+      when: not ansible_check_mode
+
+    - name: TUN-Geraet jetzt vorhanden?
+      ansible.builtin.stat:
+        path: /dev/net/tun
+      register: tailscale_tun_after
+      when: not ansible_check_mode
+
+    - name: Ergebnis pruefen
+      ansible.builtin.assert:
+        that: tailscale_tun_after.stat.exists
+        fail_msg: "/dev/net/tun fehlt weiterhin – Container-Konfiguration auf dem Node pruefen."
+        quiet: true
+      when: not ansible_check_mode

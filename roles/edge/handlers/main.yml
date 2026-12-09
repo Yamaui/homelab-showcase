@@ -1,0 +1,10 @@
+---
+- name: Caddy neu laden
+  ansible.builtin.service:
+    name: caddy
+    state: reloaded
+
+- name: Portweiterleitung neu laden
+  ansible.builtin.service:
+    name: edge-nat
+    state: restarted

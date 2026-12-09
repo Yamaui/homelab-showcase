@@ -1,0 +1,23 @@
+# Verwaltet von Ansible (Rolle adguard)
+[Unit]
+Description=AdGuard Home
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ adguard_user }}
+Group={{ adguard_user }}
+WorkingDirectory={{ adguard_dir }}
+ExecStart={{ adguard_dir }}/AdGuardHome --work-dir {{ adguard_dir }} --config {{ adguard_dir }}/AdGuardHome.yaml --no-permcheck
+# Port 53/80 ohne root; NET_RAW fuer die Netzwerkerkennung
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

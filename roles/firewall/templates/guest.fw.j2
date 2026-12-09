@@ -1,0 +1,20 @@
+# Verwaltet durch Ansible (Rolle firewall) – {{ inventory_hostname }}
+[OPTIONS]
+enable: 1
+policy_in: DROP
+policy_out: ACCEPT
+
+[RULES]
+{% for src in firewall_ssh_sources %}
+IN ACCEPT -source {{ src }} -p tcp -dport 22 -log nolog # SSH
+{% endfor %}
+{% for src in firewall_prometheus_sources %}
+IN ACCEPT -source {{ src }} -p tcp -dport 9100 -log nolog # node_exporter
+{% endfor %}
+{% if firewall_allow_ping %}
+IN Ping(ACCEPT) -source {{ home_network }} -log nolog # Ping
+{% endif %}
+{% for rule in firewall_rules %}
+IN ACCEPT{% if rule.source != 'any' %} -source {{ rule.source }}{% endif %} -p {{ rule.proto }} -dport {{ rule.port }} -log nolog{% if rule.comment is defined %} # {{ rule.comment }}{% endif %}
+
+{% endfor %}

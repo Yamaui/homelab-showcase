@@ -1,0 +1,60 @@
+# Verwaltet von Ansible (Rolle prometheus) - Aenderungen hier gehen verloren.
+# Die Ziele stehen in {{ prometheus_targets_dir }}/*.json (Rolle prometheus_targets).
+global:
+  scrape_interval: {{ prometheus_scrape_interval }}
+  evaluation_interval: {{ prometheus_scrape_interval }}
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels: { instance: "{{ inventory_hostname }}" }
+
+  - job_name: node
+    file_sd_configs: [{ files: ["{{ prometheus_targets_dir }}/node.json"] }]
+
+  - job_name: postgres
+    file_sd_configs: [{ files: ["{{ prometheus_targets_dir }}/postgres.json"] }]
+
+  - job_name: cadvisor
+    file_sd_configs: [{ files: ["{{ prometheus_targets_dir }}/cadvisor.json"] }]
+{% if prometheus_pve | bool %}
+
+  # Proxmox: jede Node ueber den lokalen pve-exporter (API-Token, nur lesend)
+  - job_name: pve
+    metrics_path: /pve
+    params:
+      module: [default]
+      cluster: ["1"]
+      node: ["1"]
+    file_sd_configs: [{ files: ["{{ prometheus_targets_dir }}/pve.json"] }]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - target_label: __address__
+        replacement: 127.0.0.1:{{ prometheus_pve_port }}
+{% endif %}
+{% if prometheus_blackbox | bool %}
+
+  # Von aussen: oeffentliche Seiten ueber DNS -> VPS -> Caddy -> Tailnet -> Dienst
+  - job_name: blackbox_https
+    metrics_path: /probe
+    params: { module: [https_2xx] }
+    static_configs:
+      - targets: {{ prometheus_blackbox_http | to_json }}
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "127.0.0.1:{{ prometheus_blackbox_port }}" }
+
+  # DNS: AdGuard muss antworten
+  - job_name: blackbox_dns
+    metrics_path: /probe
+    params: { module: [dns_a] }
+    static_configs:
+      - targets: {{ prometheus_blackbox_dns | to_json }}
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "127.0.0.1:{{ prometheus_blackbox_port }}" }
+{% endif %}

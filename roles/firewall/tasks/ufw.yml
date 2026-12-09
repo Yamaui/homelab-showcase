@@ -1,0 +1,63 @@
+---
+- name: UFW installieren
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+# Wichtig: SSH ZUERST erlauben, dann erst UFW einschalten – sonst sperrst du dich aus.
+- name: SSH erlauben (nur ueber ein Interface, z. B. tailscale0)
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: "{{ firewall_ssh_interface }}"
+    port: "22"
+    proto: tcp
+    comment: "SSH ({{ firewall_ssh_interface }})"
+  when: firewall_ssh_interface | default('') | length > 0
+
+- name: SSH erlauben (nach Quelle)
+  community.general.ufw:
+    rule: allow
+    port: "22"
+    proto: tcp
+    from_ip: "{{ item }}"
+    comment: "SSH"
+  loop: "{{ firewall_ssh_sources }}"
+  when: firewall_ssh_interface | default('') | length == 0
+
+# Erst NACH der neuen Regel: alte SSH-Freigaben entfernen (z. B. "any" nach dem Umstieg auf Tailscale)
+- name: Alte SSH-Freigaben entfernen
+  community.general.ufw:
+    rule: allow
+    port: "22"
+    proto: tcp
+    from_ip: "{{ item }}"
+    delete: true
+  loop: "{{ firewall_ssh_remove | default([]) }}"
+
+- name: node_exporter erlauben
+  community.general.ufw:
+    rule: allow
+    port: "9100"
+    proto: tcp
+    from_ip: "{{ item }}"
+    comment: "node_exporter"
+  loop: "{{ firewall_prometheus_sources }}"
+
+- name: Zusätzliche Freigaben
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.port | string }}"
+    proto: "{{ item.proto }}"
+    from_ip: "{{ 'any' if item.source == 'any' else item.source }}"
+    comment: "{{ item.comment | default(omit) }}"
+  loop: "{{ firewall_rules }}"
+
+- name: Standard – eingehend sperren, ausgehend erlauben, UFW einschalten
+  community.general.ufw:
+    state: enabled
+    direction: "{{ item.direction }}"
+    policy: "{{ item.policy }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }

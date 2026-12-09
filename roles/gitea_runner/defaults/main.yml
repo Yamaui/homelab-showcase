@@ -1,0 +1,16 @@
+---
+# Gitea Runner im Host-Modus (ohne Docker) auf dem Gitea-LXC.
+# Jobs laufen als eigener Benutzer direkt auf dem Host - nur fuer eigene Repos gedacht.
+gitea_runner_version: "6.2.0"
+gitea_runner_download: >-
+  https://gitea.com/gitea/runner/releases/download/v{{ gitea_runner_version }}/gitea-runner-{{ gitea_runner_version }}-linux-amd64.xz
+gitea_runner_user: runner
+gitea_runner_home: /var/lib/gitea-runner
+gitea_runner_name: "{{ inventory_hostname }}"
+gitea_runner_label: debian-13       # in Workflows: runs-on: debian-13
+gitea_runner_capacity: 1
+gitea_runner_instance: "http://127.0.0.1:{{ gitea_http_port | default(3000) }}"
+
+# Werkzeuge fuer die Pruefung von homelab-ansible
+gitea_runner_venv: /opt/ansible-ci
+gitea_runner_pip: [ansible-core, ansible-lint]

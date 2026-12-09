@@ -1,0 +1,19 @@
+# Verwaltet durch Ansible (Rolle webserver) - Aenderungen in host_vars: webserver_sites
+{% if webserver_sites | length == 0 %}
+:80 {
+	root * {{ webserver_root }}
+	file_server
+}
+{% endif %}
+{% for site in webserver_sites %}
+{{ site.address }} {
+{% if site.reverse_proxy is defined %}
+	reverse_proxy {{ site.reverse_proxy }}
+{% else %}
+	root * {{ site.root | default(webserver_root) }}
+	file_server
+{% endif %}
+	encode zstd gzip
+}
+
+{% endfor %}

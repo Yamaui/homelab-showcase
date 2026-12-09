@@ -1,0 +1,19 @@
+---
+# Gitea - Git-Server nur fuer Heimnetz und Tailnet (ueber den Subnet-Router).
+gitea_version: "1.27.3"
+gitea_user: git
+gitea_home: /var/lib/gitea
+gitea_config_dir: /etc/gitea
+
+# Adresse in Klon-URLs und Links. Sobald die FritzBox AdGuard nutzt, geht auch gitea.home.
+gitea_domain: "{{ ansible_host }}"
+gitea_http_port: 3000
+gitea_ssh_port: 2222          # eingebauter SSH-Server (Port 22 bleibt fuer die Verwaltung)
+
+# Erster Benutzer (Administrator); Passwort aus dem Vault
+gitea_admin_user: admin
+gitea_admin_email: admin@example.org
+gitea_admin_password: "{{ vault_gitea_admin_password | default('') }}"
+
+# Gitea Actions (CI). Der Runner kommt aus der Rolle gitea_runner.
+gitea_actions: true

@@ -1,0 +1,174 @@
+---
+- name: Admin-Passwort vorhanden?
+  ansible.builtin.assert:
+    that: gitea_admin_password | length >= 12
+    fail_msg: >-
+      vault_gitea_admin_password fehlt oder ist kuerzer als 12 Zeichen
+      (ansible-vault edit inventory/group_vars/all/vault.yml)
+    quiet: true
+  no_log: true
+
+- name: Pakete
+  ansible.builtin.apt:
+    name: [git, git-lfs]
+    state: present
+
+- name: Benutzer git
+  ansible.builtin.user:
+    name: "{{ gitea_user }}"
+    system: true
+    shell: /bin/bash
+    home: "{{ gitea_home }}"
+    create_home: false
+    comment: Gitea
+
+- name: Ordner
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ gitea_user }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ gitea_home }}", owner: "{{ gitea_user }}", mode: "0750" }
+    - { path: "{{ gitea_home }}/data", owner: "{{ gitea_user }}", mode: "0750" }
+    - { path: "{{ gitea_home }}/custom", owner: "{{ gitea_user }}", mode: "0750" }
+    - { path: "{{ gitea_home }}/log", owner: "{{ gitea_user }}", mode: "0750" }
+    - { path: "{{ gitea_config_dir }}", owner: root, mode: "0750" }
+
+# ---------------------------------------------------------------- Programm
+- name: Gitea {{ gitea_version }}
+  ansible.builtin.get_url:
+    url: "https://dl.gitea.com/gitea/{{ gitea_version }}/gitea-{{ gitea_version }}-linux-amd64"
+    checksum: "sha256:https://dl.gitea.com/gitea/{{ gitea_version }}/gitea-{{ gitea_version }}-linux-amd64.sha256"
+    dest: "/usr/local/bin/gitea-{{ gitea_version }}"
+    mode: "0755"
+  when: not ansible_check_mode
+
+- name: Aktive Version verlinken
+  ansible.builtin.file:
+    src: "/usr/local/bin/gitea-{{ gitea_version }}"
+    dest: /usr/local/bin/gitea
+    state: link
+    force: true
+  when: not ansible_check_mode
+  notify: Gitea neu starten
+
+# ---------------------------------------------------------------- Geheimnisse
+# Werden einmal auf dem Host erzeugt und verlassen ihn nie (nicht im Vault, nicht im Chat).
+- name: Geheimnisse erzeugen (nur wenn noch nicht da)
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    /usr/local/bin/gitea generate secret {{ item.art }} > {{ gitea_config_dir }}/{{ item.datei }}.neu
+    && mv {{ gitea_config_dir }}/{{ item.datei }}.neu {{ gitea_config_dir }}/{{ item.datei }}
+  args:
+    creates: "{{ gitea_config_dir }}/{{ item.datei }}"
+    executable: /bin/bash
+  loop:
+    - { art: SECRET_KEY, datei: secret_key }
+    - { art: INTERNAL_TOKEN, datei: internal_token }
+    - { art: JWT_SECRET, datei: oauth2_jwt_secret }
+    - { art: LFS_JWT_SECRET, datei: lfs_jwt_secret }
+  when: not ansible_check_mode
+  no_log: true
+
+- name: Rechte der Geheimnisse
+  ansible.builtin.file:
+    path: "{{ gitea_config_dir }}/{{ item }}"
+    owner: root
+    group: "{{ gitea_user }}"
+    mode: "0640"
+  loop: [secret_key, internal_token, oauth2_jwt_secret, lfs_jwt_secret]
+  when: not ansible_check_mode
+
+# ---------------------------------------------------------------- Konfiguration + Dienst
+- name: app.ini
+  ansible.builtin.template:
+    src: app.ini.j2
+    dest: "{{ gitea_config_dir }}/app.ini"
+    owner: root
+    group: "{{ gitea_user }}"
+    mode: "0640"
+  notify: Gitea neu starten
+
+- name: Dienst
+  ansible.builtin.template:
+    src: gitea.service.j2
+    dest: /etc/systemd/system/gitea.service
+    mode: "0644"
+  notify: Gitea neu starten
+
+- name: Datenbank anlegen bzw. migrieren
+  ansible.builtin.command: /usr/local/bin/gitea migrate --config {{ gitea_config_dir }}/app.ini
+  become: true
+  become_user: "{{ gitea_user }}"
+  args:
+    chdir: "{{ gitea_home }}"
+  environment:
+    GITEA_WORK_DIR: "{{ gitea_home }}"
+  register: gitea_migrate
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Gitea starten
+  ansible.builtin.systemd_service:
+    name: gitea
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Ausstehende Neustarts
+  ansible.builtin.meta: flush_handlers
+
+# ---------------------------------------------------------------- Administrator
+- name: Gibt es den Administrator schon?
+  ansible.builtin.command: >-
+    /usr/local/bin/gitea admin user list --admin --config {{ gitea_config_dir }}/app.ini
+  become: true
+  become_user: "{{ gitea_user }}"
+  args:
+    chdir: "{{ gitea_home }}"
+  environment:
+    GITEA_WORK_DIR: "{{ gitea_home }}"
+  register: gitea_admins
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Administrator anlegen
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/gitea
+      - admin
+      - user
+      - create
+      - --admin
+      - --username
+      - "{{ gitea_admin_user }}"
+      - --email
+      - "{{ gitea_admin_email }}"
+      - --password
+      - "{{ gitea_admin_password }}"
+      - --must-change-password=false
+      - --config
+      - "{{ gitea_config_dir }}/app.ini"
+    chdir: "{{ gitea_home }}"
+  become: true
+  become_user: "{{ gitea_user }}"
+  environment:
+    GITEA_WORK_DIR: "{{ gitea_home }}"
+  changed_when: true
+  no_log: true
+  when:
+    - not ansible_check_mode
+    - gitea_admin_user not in (gitea_admins.stdout | default('')).split()
+
+- name: Erreichbar?
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ gitea_http_port }}/api/healthz"
+    status_code: 200
+  register: gitea_health
+  retries: 15
+  delay: 2
+  until: gitea_health.status == 200
+  when: not ansible_check_mode

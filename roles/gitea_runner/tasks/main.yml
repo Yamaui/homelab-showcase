@@ -1,0 +1,132 @@
+---
+- name: Pakete (Node fuer actions/checkout, Python fuer Ansible)
+  ansible.builtin.apt:
+    name: [git, nodejs, python3-venv, python3-pip]
+    state: present
+
+- name: Benutzer runner
+  ansible.builtin.user:
+    name: "{{ gitea_runner_user }}"
+    system: true
+    shell: /bin/bash
+    home: "{{ gitea_runner_home }}"
+    create_home: true
+
+- name: Ansible-Werkzeuge (venv)
+  ansible.builtin.pip:
+    name: "{{ gitea_runner_pip }}"
+    state: present
+    virtualenv: "{{ gitea_runner_venv }}"
+    virtualenv_command: python3 -m venv
+
+- name: Leere Vault-Passwortdatei (Pruefungen entschluesseln nichts)
+  ansible.builtin.copy:
+    dest: "{{ gitea_runner_home }}/vault-dummy"
+    content: "nur-fuer-ci\n"
+    owner: "{{ gitea_runner_user }}"
+    mode: "0600"
+
+# ---------------------------------------------------------------- Programm
+- name: xz zum Entpacken
+  ansible.builtin.apt:
+    name: xz-utils
+    state: present
+
+# Nur fuer das .xz-Archiv gibt es eine Pruefsumme
+- name: Gitea Runner {{ gitea_runner_version }} (Archiv, Pruefsumme)
+  ansible.builtin.get_url:
+    url: "{{ gitea_runner_download }}"
+    checksum: "sha256:{{ gitea_runner_download }}.sha256"
+    dest: "/usr/local/bin/gitea-runner-{{ gitea_runner_version }}.xz"
+    mode: "0644"
+  when: not ansible_check_mode
+
+- name: Entpacken
+  ansible.builtin.command: >-
+    xz -dkf /usr/local/bin/gitea-runner-{{ gitea_runner_version }}.xz
+  args:
+    creates: "/usr/local/bin/gitea-runner-{{ gitea_runner_version }}"
+  when: not ansible_check_mode
+
+- name: Ausfuehrbar
+  ansible.builtin.file:
+    path: "/usr/local/bin/gitea-runner-{{ gitea_runner_version }}"
+    mode: "0755"
+  when: not ansible_check_mode
+
+- name: Aktive Version verlinken
+  ansible.builtin.file:
+    src: "/usr/local/bin/gitea-runner-{{ gitea_runner_version }}"
+    dest: /usr/local/bin/gitea-runner
+    state: link
+    force: true
+  when: not ansible_check_mode
+  notify: Runner neu starten
+
+- name: Konfiguration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ gitea_runner_home }}/config.yaml"
+    owner: "{{ gitea_runner_user }}"
+    mode: "0640"
+  notify: Runner neu starten
+
+# ---------------------------------------------------------------- Registrierung (einmalig)
+- name: Schon registriert?
+  ansible.builtin.stat:
+    path: "{{ gitea_runner_home }}/.runner"
+  register: gitea_runner_reg
+
+- name: Registrieren
+  when: not gitea_runner_reg.stat.exists and not ansible_check_mode
+  block:
+    - name: Registrierungs-Token von Gitea holen
+      ansible.builtin.command: >-
+        /usr/local/bin/gitea actions generate-runner-token --config /etc/gitea/app.ini
+      become: true
+      become_user: git
+      args:
+        chdir: /var/lib/gitea
+      environment:
+        GITEA_WORK_DIR: /var/lib/gitea
+      register: gitea_runner_token
+      changed_when: false
+      no_log: true
+
+    - name: Beim Gitea anmelden
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/gitea-runner
+          - register
+          - --no-interactive
+          - --config
+          - "{{ gitea_runner_home }}/config.yaml"
+          - --instance
+          - "{{ gitea_runner_instance }}"
+          - --token
+          - "{{ gitea_runner_token.stdout | trim }}"
+          - --name
+          - "{{ gitea_runner_name }}"
+          - --labels
+          - "{{ gitea_runner_label }}:host"
+        chdir: "{{ gitea_runner_home }}"
+      become: true
+      become_user: "{{ gitea_runner_user }}"
+      changed_when: true
+      no_log: true
+      notify: Runner neu starten
+
+- name: Dienst
+  ansible.builtin.template:
+    src: gitea-runner.service.j2
+    dest: /etc/systemd/system/gitea-runner.service
+    mode: "0644"
+  notify: Runner neu starten
+
+- name: Runner starten
+  ansible.builtin.systemd_service:
+    name: gitea-runner
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode

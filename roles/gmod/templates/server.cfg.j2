@@ -1,0 +1,17 @@
+// Verwaltet durch Ansible (Rolle gmod) - Aenderungen hier werden ueberschrieben.
+// Aenderungen in inventory/host_vars/{{ inventory_hostname }}.yml bzw. roles/gmod/defaults/main.yml
+
+hostname "{{ gmod_hostname }}"
+
+{% for name, wert in gmod_convars.items() %}
+{{ name }} {{ wert }}
+{% endfor %}
+
+// --- TTT ---
+{% for name, wert in gmod_ttt_convars.items() %}
+{{ name }} {{ wert }}
+{% endfor %}
+
+exec rcon.cfg
+exec banned_user.cfg
+exec banned_ip.cfg

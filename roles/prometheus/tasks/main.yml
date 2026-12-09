@@ -1,0 +1,44 @@
+---
+- name: Prometheus installieren
+  ansible.builtin.apt:
+    name: prometheus
+    state: present
+    install_recommends: false
+
+- name: Startparameter (Aufbewahrung)
+  ansible.builtin.copy:
+    dest: /etc/default/prometheus
+    content: |
+      # Verwaltet von Ansible (Rolle prometheus)
+      ARGS="--storage.tsdb.retention.time={{ prometheus_retention }} --web.listen-address=0.0.0.0:9090"
+    mode: "0644"
+  notify: Prometheus neu starten
+
+- name: Ordner fuer Ziel-Listen
+  ansible.builtin.file:
+    path: "{{ prometheus_targets_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: prometheus.yml
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: /etc/prometheus/prometheus.yml
+    mode: "0644"
+    validate: promtool check config --syntax-only %s
+  notify: Prometheus neu laden
+
+- name: Proxmox-Exporter
+  ansible.builtin.include_tasks: pve.yml
+  when: prometheus_pve | bool
+
+- name: Blackbox-Exporter
+  ansible.builtin.include_tasks: blackbox.yml
+  when: prometheus_blackbox | bool
+
+- name: Prometheus aktivieren
+  ansible.builtin.service:
+    name: prometheus
+    state: started
+    enabled: true
+  when: not ansible_check_mode

@@ -1,0 +1,61 @@
+---
+- name: Ordner fuer Geheimnisse
+  ansible.builtin.file:
+    path: /etc/gmod
+    state: directory
+    owner: root
+    group: "{{ steamcmd_user }}"
+    mode: "0750"
+
+# Liegt ausserhalb des Serverordners -> das Game-Panel (nur lesen) sieht es nicht
+- name: RCON-Passwort
+  ansible.builtin.template:
+    src: rcon.cfg.j2
+    dest: /etc/gmod/rcon.cfg
+    owner: root
+    group: "{{ steamcmd_user }}"
+    mode: "0640"
+  no_log: true
+  notify: GMod neu starten
+
+- name: cfg-Ordner anlegen
+  ansible.builtin.file:
+    path: "{{ gmod_dir }}/garrysmod/cfg"
+    state: directory
+    owner: "{{ steamcmd_user }}"
+    group: "{{ steamcmd_user }}"
+    mode: "0755"
+
+- name: rcon.cfg in den cfg-Ordner verlinken
+  ansible.builtin.file:
+    src: /etc/gmod/rcon.cfg
+    dest: "{{ gmod_dir }}/garrysmod/cfg/rcon.cfg"
+    state: link
+    force: true
+    # Kein owner/group: das Modul wuerde dem Link folgen und rcon.cfg selbst auf steam umstellen
+
+- name: server.cfg
+  ansible.builtin.template:
+    src: server.cfg.j2
+    dest: "{{ gmod_dir }}/garrysmod/cfg/server.cfg"
+    owner: "{{ steamcmd_user }}"
+    group: "{{ steamcmd_user }}"
+    mode: "0644"
+  notify: GMod neu starten
+
+- name: console.log rotieren (entsteht durch -condebug)
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/gmod
+    mode: "0644"
+    content: |
+      # Verwaltet durch Ansible (Rolle gmod)
+      {{ gmod_dir }}/garrysmod/console.log {
+          daily
+          rotate 7
+          compress
+          delaycompress
+          missingok
+          notifempty
+          copytruncate
+          su {{ steamcmd_user }} {{ steamcmd_user }}
+      }

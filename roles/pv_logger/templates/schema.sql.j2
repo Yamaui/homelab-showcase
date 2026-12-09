@@ -1,0 +1,47 @@
+-- Verwaltet von Ansible (Rolle pv_logger). Nur additive Aenderungen.
+{% for c in pv_logger_columns %}
+ALTER TABLE inverter_data ADD COLUMN IF NOT EXISTS {{ c.column }} double precision;
+{% endfor %}
+
+CREATE TABLE IF NOT EXISTS weather_data (
+    time                  timestamptz PRIMARY KEY,
+    temperature_c         double precision,
+    cloud_cover_pct       double precision,
+    shortwave_radiation_w double precision,   -- Globalstrahlung W/m2
+    precipitation_mm      double precision,
+    wind_speed_kmh        double precision,
+    weather_code          integer,
+    abgerufen             timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE weather_data OWNER TO {{ pv_logger_db_user }};
+
+-- Wallbox (GoodWe HCA G2). Leistung in kW wie vom Geraet, Energie selbst gezaehlt.
+CREATE TABLE IF NOT EXISTS wallbox_data (
+    time              timestamptz NOT NULL,
+    power_kw          double precision,
+    session_kwh       double precision,
+    status            integer,          -- 0 frei, 1 Kabel, 2 Handshake, 3 laedt, 4 fertig, 5 Fehler, 6 geplant ...
+    car_status        integer,          -- 0 nicht verbunden, 1 halb, 2 verbunden
+    voltage_a         double precision,
+    voltage_b         double precision,
+    voltage_c         double precision,
+    current_a         double precision,
+    current_b         double precision,
+    current_c         double precision,
+    e_total_kwh       double precision, -- selbst gezaehlt (Leistung x Zeit), laeuft nur hoch
+    e_device_kwh      double precision, -- Zaehler der Wallbox (erst ab Firmware V6, sonst NULL)
+    e_device_pv_kwh   double precision,
+    e_device_grid_kwh double precision
+);
+CREATE INDEX IF NOT EXISTS wallbox_data_time_idx ON wallbox_data (time DESC);
+ALTER TABLE wallbox_data OWNER TO {{ pv_logger_db_user }};
+DO $$
+BEGIN
+    -- Hypertable nur, wenn TimescaleDB da ist (im DO-Block, sonst scheitert schon das Parsen)
+    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'timescaledb') THEN
+        PERFORM create_hypertable('wallbox_data', 'time', if_not_exists => TRUE, migrate_data => TRUE);
+    END IF;
+END
+$$;
+
+SELECT CASE WHEN EXISTS (SELECT 1 FROM weather_data) THEN 'WETTER_DA' ELSE 'WETTER_LEER' END AS wetter;

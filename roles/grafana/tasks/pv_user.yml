@@ -1,0 +1,21 @@
+---
+# Grafana liest die PV-Daten mit einem eigenen Nur-Lese-Benutzer (pg_read_all_data).
+- name: Lesebenutzer anlegen
+  community.postgresql.postgresql_user:
+    name: "{{ grafana_pv_user }}"
+    password: "{{ grafana_pv_password }}"
+    login_db: "{{ grafana_pv_database }}"
+  delegate_to: "{{ grafana_pv_host }}"
+  become: true
+  become_user: postgres
+  no_log: true
+
+# "groups" ist ab community.postgresql 4 veraltet, laeuft aber auf allen Versionen.
+- name: Nur lesen (pg_read_all_data)
+  community.postgresql.postgresql_membership:
+    groups: [pg_read_all_data]
+    target_roles: ["{{ grafana_pv_user }}"]
+    login_db: "{{ grafana_pv_database }}"
+  delegate_to: "{{ grafana_pv_host }}"
+  become: true
+  become_user: postgres

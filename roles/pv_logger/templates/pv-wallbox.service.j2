@@ -1,0 +1,19 @@
+# Verwaltet von Ansible (Rolle pv_logger)
+[Unit]
+Description=GoodWe-Wallbox (Modbus TCP -> PostgreSQL)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User={{ pv_logger_user }}
+EnvironmentFile=/etc/pv-logger/db.env
+ExecStart={{ pv_logger_dir }}/pv_wallbox.py
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+---
+# Bewusst abgeschaltete Stil-Regeln (deutsche Task-Namen, kurze Variablennamen)
+skip_list:
+  - name[casing]
+  - name[template]
+  - var-naming[no-role-prefix]
+  - no-handler
+  - args[module]
+exclude_paths:
+  - collections/

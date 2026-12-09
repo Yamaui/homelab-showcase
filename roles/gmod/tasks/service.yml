@@ -1,0 +1,42 @@
+---
+- name: systemd-Dienst
+  ansible.builtin.template:
+    src: gmod.service.j2
+    dest: /etc/systemd/system/gmod.service
+    mode: "0644"
+  notify:
+    - systemd neu laden
+    - GMod neu starten
+
+- name: Update-Skript
+  ansible.builtin.template:
+    src: gmod-update.sh.j2
+    dest: /usr/local/sbin/gmod-update
+    mode: "0755"
+
+- name: Update-Dienst und -Timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - gmod-update.service
+    - gmod-update.timer
+  notify: systemd neu laden
+
+- name: Handler jetzt ausfuehren (daemon-reload vor dem Start)
+  ansible.builtin.meta: flush_handlers
+
+- name: Server starten und beim Booten aktivieren
+  ansible.builtin.service:
+    name: gmod
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+- name: Update-Timer aktivieren
+  ansible.builtin.service:
+    name: gmod-update.timer
+    state: started
+    enabled: true
+  when: not ansible_check_mode

@@ -1,0 +1,46 @@
+---
+- name: Grafana-Paketquelle
+  ansible.builtin.deb822_repository:
+    name: grafana
+    types: deb
+    uris: https://apt.grafana.com
+    suites: stable
+    components: main
+    signed_by: https://apt.grafana.com/gpg-full.key
+  register: grafana_repo
+
+- name: Paketlisten aktualisieren
+  ansible.builtin.apt:
+    update_cache: true
+  when: grafana_repo.changed
+
+- name: Grafana Alloy installieren
+  ansible.builtin.apt:
+    name: alloy
+    state: present
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Alloy darf das Journal lesen
+  ansible.builtin.user:
+    name: alloy
+    groups: [adm, systemd-journal]
+    append: true
+  notify: alloy neu starten
+  when: not ansible_check_mode
+
+- name: Alloy-Konfiguration
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: /etc/alloy/config.alloy
+    mode: "0644"
+  notify: alloy neu starten
+  when:
+    - loki_url is defined
+    - not ansible_check_mode
+
+- name: Alloy starten
+  ansible.builtin.service:
+    name: alloy
+    state: "{{ 'started' if loki_url is defined else 'stopped' }}"
+    enabled: "{{ loki_url is defined }}"
+  when: not ansible_check_mode

@@ -1,0 +1,6 @@
+---
+- name: docker neu starten
+  ansible.builtin.service:
+    name: docker
+    state: restarted
+  when: not ansible_check_mode

@@ -1,0 +1,13 @@
+---
+# Benutzer, unter dem spaeter alle Spieleserver laufen
+steamcmd_user: steam
+steamcmd_home: /home/steam
+# Ordner fuer Spieleserver (z. B. /srv/games/gmod)
+steamcmd_games_dir: /srv/games
+# Zusaetzliche Bibliotheken, die viele Server brauchen
+steamcmd_extra_packages:
+  - lib32gcc-s1
+  - lib32stdc++6
+  - libsdl2-2.0-0:i386
+  - tmux
+  - screen

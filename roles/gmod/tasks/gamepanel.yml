@@ -1,0 +1,64 @@
+---
+# Das Game-Panel liest per SFTP Logs, Configs und Addons - aendern kann es nichts.
+- name: Lesebenutzer anlegen
+  ansible.builtin.user:
+    name: "{{ gamepanel_ro_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ gmod_dir }}"
+    create_home: false
+    password: "*"                # kein Passwort, aber nicht "gesperrt" (sonst lehnt sshd ab)
+
+- name: Leserechte gesetzt?
+  ansible.builtin.stat:
+    path: "{{ gmod_dir }}/.acl-{{ gamepanel_ro_user }}"
+  register: gmod_acl_marker
+
+# -R rekursiv, -P Links nicht folgen (rcon.cfg zeigt nach /etc/gmod), d: = auch fuer neue Dateien
+- name: Leserechte auf den Serverordner (einmalig + nach Neuinstallation)
+  ansible.builtin.command: >-
+    setfacl -R -P
+    -m u:{{ gamepanel_ro_user }}:rX
+    -m d:u:{{ gamepanel_ro_user }}:rX
+    {{ gmod_dir }}
+  changed_when: true
+  when: >-
+    (not gmod_acl_marker.stat.exists or gmod_install is changed)
+    and not ansible_check_mode
+
+- name: Markierung setzen
+  ansible.builtin.file:
+    path: "{{ gmod_dir }}/.acl-{{ gamepanel_ro_user }}"
+    state: touch
+    owner: root
+    group: root
+    mode: "0644"
+    modification_time: preserve
+    access_time: preserve
+  when: not ansible_check_mode
+
+- name: Ordner fuer zentrale SSH-Schluessel
+  ansible.builtin.file:
+    path: /etc/ssh/authorized_keys
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# WICHTIG: 0644, nicht 0600 - sshd liest die Datei mit den Rechten des Benutzers
+- name: Schluessel des Panels
+  ansible.builtin.copy:
+    dest: "/etc/ssh/authorized_keys/{{ gamepanel_ro_user }}"
+    content: "{{ (gamepanel_ro_pubkey ~ '\n') if gamepanel_ro_pubkey else '' }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: SSH nur als SFTP (nur lesen) fuer den Panel-Benutzer
+  ansible.builtin.template:
+    src: sshd-gamepanel-ro.conf.j2
+    dest: /etc/ssh/sshd_config.d/20-gamepanel-ro.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: gmod_ssh_reload

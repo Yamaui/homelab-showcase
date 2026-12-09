@@ -1,0 +1,8 @@
+# Verwaltet durch Ansible (Rolle gmod)
+[Unit]
+Description=Garry's Mod aktualisieren und neu starten
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gmod-update
+TimeoutStartSec=1h

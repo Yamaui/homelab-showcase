@@ -1,0 +1,10 @@
+# Verwaltet durch Ansible
+[Unit]
+Description=Taegliche PostgreSQL-Dumps
+
+[Timer]
+OnCalendar=*-*-* {{ postgres_backup_time }}:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

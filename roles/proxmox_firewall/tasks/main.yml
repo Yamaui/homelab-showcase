@@ -1,0 +1,15 @@
+---
+# /etc/pve ist im ganzen Cluster geteilt – es reicht, die Datei auf einem Node zu schreiben.
+- name: Pfad zur Vorlage merken
+  ansible.builtin.set_fact:
+    proxmox_cluster_fw_template: "{{ role_path }}/templates/cluster.fw.j2"
+
+- name: Datacenter-Firewall konfigurieren (cluster.fw)
+  ansible.builtin.include_role:
+    name: pve_file
+    apply:
+      run_once: true
+  vars:
+    pve_src: "{{ proxmox_cluster_fw_template }}"
+    pve_dest: /etc/pve/firewall/cluster.fw
+  run_once: true

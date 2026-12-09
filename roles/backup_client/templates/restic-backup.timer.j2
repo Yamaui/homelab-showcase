@@ -1,0 +1,11 @@
+# Verwaltet durch Ansible
+[Unit]
+Description=Taegliches restic-Backup
+
+[Timer]
+OnCalendar=*-*-* {{ restic_backup_time }}:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

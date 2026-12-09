@@ -1,0 +1,36 @@
+---
+# Prometheus-Server (Debian-Paket) + Proxmox-Exporter. Die Ziel-Listen schreibt
+# die Rolle prometheus_targets nach prometheus_targets_dir (file_sd).
+
+# Wie lange Messwerte aufgehoben werden
+prometheus_retention: 90d
+prometheus_scrape_interval: 30s
+
+# Ziel-Listen (muss zu prometheus_targets passen)
+prometheus_targets_dir: /etc/prometheus/file_sd
+
+# ---------------------------------------------------------------- Proxmox
+# pve-exporter fragt die Proxmox-API ab (nur lesend: Rolle PVEAuditor).
+# Benutzer und API-Token legt die Rolle selbst an; das Token landet nur auf
+# diesem Host in /etc/prometheus/pve.yml (0640) - nicht im Vault, nicht im Chat.
+prometheus_pve: "{{ groups['proxmox_nodes'] | default([]) | length > 0 }}"
+prometheus_pve_user: prometheus@pve
+prometheus_pve_token_name: monitoring
+prometheus_pve_dir: /opt/pve-exporter
+prometheus_pve_port: 9221
+# Selbstsignierte Proxmox-Zertifikate -> keine Pruefung (nur im Heimnetz)
+prometheus_pve_verify_ssl: false
+
+# ---------------------------------------------------------------- Blackbox (von aussen pruefen)
+# Oeffentliche Seiten = alle aktivierten edge_sites des VPS (Gruppe edge) als https://<host>/
+prometheus_blackbox: true
+prometheus_blackbox_port: 9115
+prometheus_blackbox_http: >-
+  {{ groups['edge'] | default([]) | map('extract', hostvars)
+     | map(attribute='edge_sites', default=[]) | flatten
+     | selectattr('enabled', 'defined') | selectattr('enabled')
+     | map(attribute='host') | map('regex_replace', '^(.*)$', 'https://\1/') | list }}
+# DNS-Server, die eine Testanfrage beantworten muessen (AdGuard, Gruppe dns)
+prometheus_blackbox_dns: >-
+  {{ groups['dns'] | default([]) | map('extract', hostvars, 'ansible_host') | list }}
+prometheus_blackbox_dns_query: example.org

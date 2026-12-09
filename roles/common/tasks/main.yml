@@ -1,0 +1,95 @@
+---
+- name: Paketlisten aktualisieren
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  changed_when: false   # Paketlisten auffrischen ist keine Abweichung
+
+- name: System aktualisieren
+  ansible.builtin.apt:
+    upgrade: dist
+  when: common_dist_upgrade | bool
+  tags: [updates]   # in der Drift-Pruefung uebersprungen
+
+- name: Basis-Pakete installieren
+  ansible.builtin.apt:
+    name: "{{ common_packages + common_extra_packages }}"
+    state: present
+
+- name: QEMU Guest Agent (nur VMs)
+  ansible.builtin.apt:
+    name: qemu-guest-agent
+    state: present
+  when:
+    - ansible_virtualization_type == "kvm"
+    - proxmox_vmid is defined          # nur Proxmox-VMs, nicht der VPS
+
+- name: QEMU Guest Agent starten (nur VMs)
+  ansible.builtin.service:
+    name: qemu-guest-agent
+    state: started
+    enabled: true
+  when:
+    - ansible_virtualization_type == "kvm"
+    - proxmox_vmid is defined
+    - not ansible_check_mode
+
+- name: Locale erzeugen
+  community.general.locale_gen:
+    name: "{{ system_locale }}"
+    state: present
+  ignore_errors: "{{ ansible_check_mode }}"   # im Probelauf fehlt 'locales' evtl. noch
+
+- name: Standard-Locale setzen
+  ansible.builtin.copy:
+    dest: /etc/default/locale
+    content: "LANG={{ system_locale }}\n"
+    mode: "0644"
+
+- name: Zeitzone setzen
+  community.general.timezone:
+    name: "{{ timezone }}"
+
+- name: Admin-Benutzer anlegen
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    shell: /bin/bash
+    groups: sudo
+    append: true
+
+- name: sudo ohne Passwort für Admin-Benutzer (Anmeldung nur per SSH-Key)
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ admin_user }}"
+    content: "{{ admin_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"
+
+- name: SSH-Keys für Admin-Benutzer hinterlegen
+  ansible.posix.authorized_key:
+    user: "{{ admin_user }}"
+    key: "{{ item }}"
+  loop: "{{ admin_ssh_keys }}"
+
+# Zeitsynchronisation nur auf VMs/Hosts.
+# LXC-Container übernehmen die Uhrzeit vom Proxmox-Host und dürfen sie nicht selbst stellen.
+- name: chrony in LXC-Containern entfernen
+  ansible.builtin.apt:
+    name: chrony
+    state: absent
+  when: ansible_virtualization_type == "lxc"
+
+- name: chrony installieren (nur VMs/Hosts)
+  ansible.builtin.apt:
+    name: chrony
+    state: present
+  when: ansible_virtualization_type != "lxc"
+
+- name: chrony konfigurieren (nur VMs/Hosts)
+  ansible.builtin.template:
+    src: chrony.conf.j2
+    dest: /etc/chrony/chrony.conf
+    mode: "0644"
+  when: ansible_virtualization_type != "lxc"
+  notify: chrony neu starten

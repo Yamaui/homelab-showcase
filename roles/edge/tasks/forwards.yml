@@ -1,0 +1,117 @@
+---
+# Ports, die der VPS selbst braucht - eine Weiterleitung wuerde ihn abschneiden
+- name: Weiterleitungen pruefen (keine gesperrten Ports, keine Doppelten)
+  ansible.builtin.assert:
+    that:
+      - edge_forwards | map(attribute='port') | map('int') | select('in', edge_reserved_ports) | list | length == 0
+      - edge_forwards | map(attribute='name') | unique | list | length == edge_forwards | length
+      - edge_forward_keys | unique | list | length == edge_forward_keys | length
+    fail_msg: >-
+      edge_forwards ungueltig: Ports {{ edge_reserved_ports | join(', ') }} braucht der VPS selbst
+      (SSH, Caddy, Tailscale), und Name sowie Port/Protokoll duerfen nur einmal vorkommen.
+    quiet: true
+  vars:
+    edge_forward_keys: "{{ edge_forwards | map(attribute='port') | map('string') | zip(edge_forwards | map(attribute='proto')) | map('join', '/') | list }}"
+
+# Tailnet-Adresse jedes Ziels ermitteln (Name wie in Tailscale, z. B. "ttt")
+- name: Tailnet-Adressen der Ziele abfragen
+  ansible.builtin.command: "tailscale ip -4 {{ item.backend }}"
+  loop: "{{ edge_forwards }}"
+  loop_control:
+    label: "{{ item.name }} -> {{ item.backend }}"
+  register: edge_forward_ips
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Ziele zusammenstellen
+  ansible.builtin.set_fact:
+    edge_forwards_resolved: >-
+      {{ edge_forwards_resolved | default([])
+         + [item.item | combine({'ip': item.stdout | trim})] }}
+  loop: "{{ edge_forward_ips.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.rc == 0 and item.stdout | trim | length > 0
+
+- name: Nicht erreichbare Ziele melden
+  ansible.builtin.fail:
+    msg: >-
+      Tailnet-Adresse von '{{ item.item.backend }}' nicht gefunden. Ist die Maschine im Tailnet
+      und erlaubt die ACL den Zugriff von tag:vps?
+  loop: "{{ edge_forward_ips.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when:
+    - item.rc != 0 or item.stdout | trim | length == 0
+    - not ansible_check_mode
+
+- name: nftables installieren
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+
+- name: Ordner fuer nftables-Regeln
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    mode: "0755"
+
+# Eigene Tabelle - UFW und Tailscale bleiben unberuehrt. Vor dem Schreiben mit "nft -c" geprueft.
+- name: Regeln fuer die Portweiterleitung
+  ansible.builtin.template:
+    src: edge-nat.nft.j2
+    dest: /etc/nftables.d/edge-nat.nft
+    mode: "0644"
+    validate: nft -c -f %s
+  notify: Portweiterleitung neu laden
+
+- name: Dienst fuer die Portweiterleitung (laedt die Regeln beim Booten)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/edge-nat.service
+    mode: "0644"
+    content: |
+      # Verwaltet durch Ansible (Rolle edge)
+      [Unit]
+      Description=Portweiterleitung ins Tailnet (nftables, Tabelle edge_nat)
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/nftables.d/edge-nat.nft
+      ExecReload=/usr/sbin/nft -f /etc/nftables.d/edge-nat.nft
+      ExecStop=/usr/sbin/nft delete table ip edge_nat
+
+      [Install]
+      WantedBy=multi-user.target
+  register: edge_nat_unit
+  notify: Portweiterleitung neu laden
+
+- name: systemd neu laden
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: edge_nat_unit is changed
+
+- name: Portweiterleitung aktivieren
+  ansible.builtin.service:
+    name: edge-nat
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+# UFW verwirft weitergeleitete Pakete standardmaessig - pro Ziel freigeben
+- name: Weiterleitung in der UFW erlauben
+  community.general.ufw:
+    rule: allow
+    route: true
+    interface_in: "{{ edge_wan_interface }}"
+    interface_out: tailscale0
+    proto: "{{ item.proto }}"
+    to_ip: "{{ item.ip }}"
+    to_port: "{{ (item.backend_port | default(item.port)) | string }}"
+    comment: "Weiterleitung {{ item.name }}"
+  loop: "{{ edge_forwards_resolved | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"

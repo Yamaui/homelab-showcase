@@ -1,0 +1,32 @@
+---
+# Grafana (offizielles Paket von apt.grafana.com), oeffentlich ueber den VPS:
+#   grafana.example.org -> Caddy (VPS) -> Tailnet -> diese VM:3000
+grafana_domain: grafana.example.org
+grafana_port: 3000
+
+# Anmeldung: nur mit Login, keine Registrierung. Passwort kommt aus dem Vault.
+grafana_admin_user: admin
+grafana_admin_password: "{{ vault_grafana_admin_password }}"
+
+# ---------------------------------------------------------------- Datenquellen
+# Prometheus: der erste Host der Gruppe "monitoring"
+grafana_prometheus_url: >-
+  http://{{ hostvars[groups['monitoring'][0]].ansible_host }}:9090
+
+# PV-Datenbank (GoodWe). Die UID bleibt die alte, damit vorhandene Dashboards
+# ohne Anpassung passen. Leer lassen (grafana_pv_host: ""), um sie wegzulassen.
+grafana_pv_host: "{{ 'goodwe' if 'goodwe' in groups['all'] else '' }}"
+grafana_pv_database: pv
+grafana_pv_user: grafana_ro
+grafana_pv_password: "{{ vault_grafana_pv_password | default('') }}"
+grafana_pv_uid: bfp4dth5ynxmof
+
+# ---------------------------------------------------------------- Dashboards
+# Von grafana.com (ID: Ordner). ${DS_...}-Platzhalter werden auf Prometheus gesetzt.
+grafana_community_dashboards:
+  - { id: 1860, name: node-exporter-full, folder: Hosts }
+  - { id: 10347, name: proxmox, folder: Proxmox }
+
+# Eigene Dashboards (JSON) aus dem Repo: files/grafana/dashboards/<Ordner>/*.json
+grafana_dashboards_src: "{{ inventory_dir }}/../files/grafana/dashboards"
+grafana_dashboards_dir: /var/lib/grafana/dashboards

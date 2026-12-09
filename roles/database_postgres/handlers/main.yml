@@ -1,0 +1,22 @@
+---
+- name: postgresql neu starten
+  ansible.builtin.service:
+    name: postgresql
+    state: restarted
+  when: not ansible_check_mode
+
+- name: postgresql neu laden
+  ansible.builtin.service:
+    name: postgresql
+    state: reloaded
+  when: not ansible_check_mode
+
+- name: postgres_exporter neu starten
+  ansible.builtin.service:
+    name: prometheus-postgres-exporter
+    state: restarted
+  when: not ansible_check_mode
+
+- name: systemd neu laden
+  ansible.builtin.systemd_service:
+    daemon_reload: true

@@ -1,0 +1,34 @@
+---
+- name: Prüfen, ob die Proxmox-ID gesetzt ist
+  ansible.builtin.assert:
+    that: proxmox_vmid is defined or 'extern' in group_names
+    fail_msg: >-
+      Für {{ inventory_hostname }} fehlt 'proxmox_vmid' in inventory/host_vars/{{ inventory_hostname }}.yml
+
+# ------------------------------------------------------------------
+# Proxmox-Firewall (für LXCs UND VMs) – Regeln werden auf dem Cluster abgelegt.
+# Gilt "vor" der Maschine, kann also aus der Maschine heraus nicht abgeschaltet werden.
+# ------------------------------------------------------------------
+# Maschinen ausserhalb von Proxmox (Gruppe "extern", z. B. der VPS) haben nur UFW
+- name: Pfad zur Vorlage merken
+  when: proxmox_vmid is defined
+  ansible.builtin.set_fact:
+    firewall_guest_template: "{{ role_path }}/templates/guest.fw.j2"
+
+- name: Proxmox-Firewall-Regeln für diese Maschine schreiben
+  when: proxmox_vmid is defined
+  ansible.builtin.include_role:
+    name: pve_file
+    apply:
+      delegate_to: "{{ groups['proxmox_nodes'][0] }}"
+      become: false
+  vars:
+    pve_src: "{{ firewall_guest_template }}"
+    pve_dest: "/etc/pve/firewall/{{ proxmox_vmid }}.fw"
+
+# ------------------------------------------------------------------
+# UFW zusätzlich innerhalb von VMs (in LXCs nicht zuverlässig)
+# ------------------------------------------------------------------
+- name: UFW für VMs einrichten
+  ansible.builtin.include_tasks: ufw.yml
+  when: ansible_virtualization_type == "kvm"

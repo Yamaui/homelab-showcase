@@ -1,0 +1,29 @@
+# Verwaltet durch Ansible (Rolle game_panel) - Aenderungen in inventory/host_vars bzw. Vault
+web:
+  host: "{{ gamepanel_listen }}"
+  port: {{ gamepanel_port }}
+
+secret_key: "{{ gamepanel_secret_key }}"
+database: /var/lib/gamepanel/gamepanel.db
+
+sitzung:
+  stunden: 12
+cache_ttl: 20
+log_level: INFO
+
+prometheus:
+  url: "{{ gamepanel_prometheus_url }}"
+  timeout: 5.0
+
+ssh:
+  benutzer: gamepanel-ro
+  port: 22
+  key_file: /etc/gamepanel/keys/panel_ed25519
+  known_hosts: /etc/gamepanel/known_hosts
+  strict_host_key: true
+
+benutzer:
+{% for b in gamepanel_users %}
+  - name: {{ b.name }}
+    password_hash: "{{ b.password_hash }}"
+{% endfor %}

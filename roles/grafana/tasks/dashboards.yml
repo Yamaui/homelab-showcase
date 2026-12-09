@@ -1,0 +1,44 @@
+---
+- name: Dashboard-Ordner
+  ansible.builtin.file:
+    path: "{{ grafana_dashboards_dir }}/{{ item }}"
+    state: directory
+    owner: root
+    group: grafana
+    mode: "0755"
+  loop: "{{ [''] + (grafana_community_dashboards | map(attribute='folder') | unique | list) }}"
+
+- name: Community-Dashboards laden (grafana.com)
+  ansible.builtin.uri:
+    url: "https://grafana.com/api/dashboards/{{ item.id }}/revisions/latest/download"
+    return_content: true
+  register: grafana_community
+  loop: "{{ grafana_community_dashboards }}"
+  loop_control:
+    label: "{{ item.id }} {{ item.name }}"
+  check_mode: false
+
+# Provisionierte Dashboards kennen keine Import-Platzhalter: ${DS_PROMETHEUS} usw.
+# werden auf die feste UID der Prometheus-Quelle gesetzt.
+- name: Community-Dashboards ablegen
+  ansible.builtin.copy:
+    content: >-
+      {{ item.content
+         | regex_replace('\$\{DS_[A-Za-z0-9_]+\}', 'prometheus') }}
+    dest: "{{ grafana_dashboards_dir }}/{{ item.item.folder }}/{{ item.item.name }}.json"
+    owner: root
+    group: grafana
+    mode: "0644"
+  loop: "{{ grafana_community.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Eigene Dashboards aus dem Repo
+  ansible.builtin.copy:
+    src: "{{ grafana_dashboards_src }}/"
+    dest: "{{ grafana_dashboards_dir }}/"
+    owner: root
+    group: grafana
+    mode: "0644"
+    directory_mode: "0755"
+  when: grafana_dashboards_src is directory

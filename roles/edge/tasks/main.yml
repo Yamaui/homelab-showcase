@@ -1,0 +1,17 @@
+---
+- name: Hostname setzen
+  ansible.builtin.hostname:
+    name: "{{ edge_hostname }}"
+
+- name: IP-Forwarding (fuer die Portweiterleitung)
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: "1"
+    sysctl_file: /etc/sysctl.d/90-edge.conf
+    reload: true
+
+- name: Caddy
+  ansible.builtin.include_tasks: caddy.yml
+
+- name: Portweiterleitung (nftables)
+  ansible.builtin.include_tasks: forwards.yml

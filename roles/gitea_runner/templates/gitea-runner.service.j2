@@ -1,0 +1,20 @@
+# Verwaltet von Ansible (Rolle gitea_runner)
+[Unit]
+Description=Gitea Runner (Host-Modus)
+After=network-online.target gitea.service
+Wants=network-online.target
+
+[Service]
+User={{ gitea_runner_user }}
+Group={{ gitea_runner_user }}
+WorkingDirectory={{ gitea_runner_home }}
+Environment=HOME={{ gitea_runner_home }}
+ExecStart=/usr/local/bin/gitea-runner daemon --config {{ gitea_runner_home }}/config.yaml
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

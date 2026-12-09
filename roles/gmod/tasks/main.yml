@@ -1,0 +1,19 @@
+---
+- name: Server installieren
+  ansible.builtin.include_tasks: install.yml
+
+- name: Alte Daten uebernehmen (ULX, Addon-Einstellungen)
+  ansible.builtin.include_tasks: migration.yml
+
+- name: Konfiguration
+  ansible.builtin.include_tasks: config.yml
+
+- name: Lesezugang fuer das Game-Panel
+  ansible.builtin.include_tasks: gamepanel.yml
+
+- name: Tailnet-Verkehr auf die LAN-Adresse umleiten
+  ansible.builtin.include_tasks: tailnet_nat.yml
+  when: "'tailscale' in group_names"
+
+- name: Dienst und Update-Timer
+  ansible.builtin.include_tasks: service.yml

@@ -1,0 +1,59 @@
+#!{{ pv_logger_dir }}/venv/bin/python
+"""Stundenwerte von Open-Meteo (Ist + Prognose) in weather_data schreiben.
+
+Verwaltet von Ansible (Rolle pv_logger). Einziger Internetzugriff: api.open-meteo.com.
+"""
+import json
+import sys
+import urllib.parse
+import urllib.request
+
+import psycopg2
+
+FELDER = {  # Open-Meteo -> Spalte
+    "temperature_2m": "temperature_c",
+    "cloud_cover": "cloud_cover_pct",
+    "shortwave_radiation": "shortwave_radiation_w",
+    "precipitation": "precipitation_mm",
+    "wind_speed_10m": "wind_speed_kmh",
+    "weather_code": "weather_code",
+}
+
+URL = "https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode({
+    "latitude": {{ pv_weather_latitude }},
+    "longitude": {{ pv_weather_longitude }},
+    "hourly": ",".join(FELDER),
+    "past_days": 2,
+    "forecast_days": 2,
+    "timezone": "UTC",
+    "timeformat": "unixtime",
+})
+
+
+def main():
+    with urllib.request.urlopen(URL, timeout=30) as antwort:
+        stunden = json.load(antwort)["hourly"]
+    spalten = list(FELDER.values())
+    zeilen = [
+        [stunden["time"][i], *[stunden[f][i] for f in FELDER]]
+        for i in range(len(stunden["time"]))
+    ]
+    sql = (
+        "INSERT INTO weather_data (time, {s}, abgerufen) VALUES (to_timestamp(%s), {p}, now()) "
+        "ON CONFLICT (time) DO UPDATE SET {u}, abgerufen = now()"
+    ).format(
+        s=", ".join(spalten),
+        p=", ".join(["%s"] * len(spalten)),
+        u=", ".join(f"{s} = EXCLUDED.{s}" for s in spalten),
+    )
+    with psycopg2.connect() as db, db.cursor() as cur:
+        cur.executemany(sql, zeilen)
+    print(f"Wetter: {len(zeilen)} Stunden gespeichert")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as fehler:
+        print(f"Wetter: {type(fehler).__name__}: {fehler}", file=sys.stderr)
+        sys.exit(1)

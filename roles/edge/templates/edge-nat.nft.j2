@@ -1,0 +1,22 @@
+#!/usr/sbin/nft -f
+# Verwaltet durch Ansible (Rolle edge) - nicht von Hand aendern.
+# Eigene Tabelle: wird als Ganzes ersetzt (atomar), UFW/Tailscale bleiben unberuehrt.
+table ip edge_nat
+delete table ip edge_nat
+
+table ip edge_nat {
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+{% for f in edge_forwards_resolved | default([]) %}
+		iifname "{{ edge_wan_interface }}" {{ f.proto }} dport {{ f.port }} dnat to {{ f.ip }}:{{ f.backend_port | default(f.port) }} comment "{{ f.name }}"
+{% endfor %}
+	}
+
+	# Absender auf den VPS umschreiben, damit die Antworten wieder ueber den VPS laufen
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+{% for f in edge_forwards_resolved | default([]) %}
+		oifname "tailscale0" ip daddr {{ f.ip }} {{ f.proto }} dport {{ f.backend_port | default(f.port) }} masquerade comment "{{ f.name }}"
+{% endfor %}
+	}
+}

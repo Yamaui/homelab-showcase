@@ -1,0 +1,56 @@
+// Tailnet-Policy fuer das Homelab (example.org)
+// Einfuegen: login.tailscale.com -> Access controls -> JSON editor -> alles ersetzen -> Save.
+// Die "tests" unten prueft Tailscale beim Speichern; schlaegt einer fehl, wird nicht gespeichert.
+{
+	"tagOwners": {
+		// Nur fuer den OAuth-Client von Ansible, kein Geraet bekommt diesen Tag
+		"tag:ansible": ["autogroup:admin"],
+
+		"tag:vps":        ["autogroup:admin", "tag:ansible"],
+		"tag:gmod":       ["autogroup:admin", "tag:ansible"],
+		"tag:web":        ["autogroup:admin", "tag:ansible"],
+		"tag:router":     ["autogroup:admin", "tag:ansible"],
+		"tag:controller": ["autogroup:admin", "tag:ansible"],
+	},
+
+	// Alles, was hier nicht erlaubt ist, ist verboten.
+	"grants": [
+		// Admin: alles im Tailnet + Heimnetz ueber den Subnet-Router
+		{"src": ["autogroup:admin"], "dst": ["*"], "ip": ["*"]},
+		{"src": ["autogroup:admin"], "dst": ["192.168.1.0/24"], "ip": ["*"]},
+
+		// Ansible-Controller: nur SSH zum VPS (das Heimnetz erreicht er direkt)
+		{"src": ["tag:controller"], "dst": ["tag:vps"], "ip": ["tcp:22"]},
+
+		// VPS: nur Spielport zur GMod-VM (kein SSH, kein RCON)
+		{"src": ["tag:vps"], "dst": ["tag:gmod"], "ip": ["udp:27015"]},
+
+		// VPS: nur HTTP/HTTPS (+ Grafana 3000) zu den Web-VMs
+		{"src": ["tag:vps"], "dst": ["tag:web"], "ip": ["tcp:80", "tcp:443", "tcp:3000"]},
+	],
+
+	"autoApprovers": {
+		"routes": {
+			"192.168.1.0/24": ["tag:router"],
+		},
+	},
+
+	"tests": [
+		{"src": "tag:vps", "proto": "udp", "accept": ["tag:gmod:27015"]},
+		{
+			"src":    "tag:vps",
+			"proto":  "tcp",
+			"accept": ["tag:web:443"],
+			"deny": [
+				"tag:gmod:22",
+				"tag:gmod:27015",
+				"tag:web:22",
+				"tag:router:22",
+				"tag:controller:22",
+				"192.168.1.1:443",
+			],
+		},
+		{"src": "tag:controller", "proto": "tcp", "accept": ["tag:vps:22"], "deny": ["tag:gmod:22", "tag:vps:443"]},
+		{"src": "tag:gmod", "proto": "tcp", "deny": ["tag:web:443", "tag:vps:22"]},
+	],
+}

@@ -1,0 +1,28 @@
+# Verwaltet von Ansible (Rolle grafana)
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: {{ grafana_prometheus_url | trim }}
+    isDefault: true
+    editable: false
+{% if grafana_pv_host %}
+
+  - name: PV (GoodWe)
+    uid: {{ grafana_pv_uid }}
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: {{ hostvars[grafana_pv_host].ansible_host }}:5432
+    user: {{ grafana_pv_user }}
+    editable: false
+    jsonData:
+      database: {{ grafana_pv_database }}
+      sslmode: disable
+      postgresVersion: 1700
+      timescaledb: true
+    secureJsonData:
+      password: {{ grafana_pv_password | to_json }}
+{% endif %}

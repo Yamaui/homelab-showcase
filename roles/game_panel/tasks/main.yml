@@ -1,0 +1,172 @@
+---
+- name: Geheimnisse vorhanden?
+  ansible.builtin.assert:
+    that:
+      - gamepanel_secret_key | length >= 32
+      - gamepanel_users | map(attribute='password_hash') | select('match', '^pbkdf2_sha256\$') | list | length == gamepanel_users | length
+    fail_msg: >-
+      vault_gamepanel_secret_key (mind. 32 Zeichen) und vault_gamepanel_password_hash
+      (pbkdf2_sha256$...) fehlen im Vault - siehe docs/game-panel.md.
+    quiet: true
+
+# ---------------------------------------------------------------- Installation
+- name: Pakete
+  ansible.builtin.apt:
+    name: [python3-venv, python3-pip, git]
+    state: present
+
+- name: Systembenutzer gamepanel
+  ansible.builtin.user:
+    name: gamepanel
+    system: true
+    home: /var/lib/gamepanel
+    create_home: false
+    shell: /usr/sbin/nologin
+
+# Privates Repo: eigener Deploy-Key (nur lesen) - bei GitHub im Repo hinterlegen
+- name: Deploy-Key fuer GitHub erzeugen (einmalig)
+  ansible.builtin.command: >-
+    ssh-keygen -t ed25519 -N "" -C gamepanel-deploy@{{ inventory_hostname }} -f {{ gamepanel_deploy_key }}
+  args:
+    creates: "{{ gamepanel_deploy_key }}"
+
+- name: Deploy-Key lesen
+  ansible.builtin.slurp:
+    src: "{{ gamepanel_deploy_key }}.pub"
+  register: gamepanel_deploy_pub
+  check_mode: false
+
+- name: Zugriff auf das Repo pruefen
+  ansible.builtin.command: git ls-remote {{ gamepanel_repo }} HEAD  # noqa: command-instead-of-module
+  environment:
+    GIT_SSH_COMMAND: "ssh -i {{ gamepanel_deploy_key }} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  register: gamepanel_repo_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Deploy-Key bei GitHub eintragen
+  ansible.builtin.fail:
+    msg: |
+      Kein Zugriff auf {{ gamepanel_repo }}.
+      GitHub -> Repo game-panel -> Settings -> Deploy keys -> Add deploy key
+        Title: {{ inventory_hostname }} (nur lesen, "Allow write access" NICHT anhaken)
+        Key:   {{ gamepanel_deploy_pub.content | b64decode | trim }}
+      Danach diesen Lauf wiederholen.
+  when: gamepanel_repo_check.rc != 0
+
+- name: Quellcode holen
+  ansible.builtin.git:
+    repo: "{{ gamepanel_repo }}"
+    dest: "{{ gamepanel_dir }}/src"
+    version: "{{ gamepanel_version }}"
+    key_file: "{{ gamepanel_deploy_key }}"
+    accept_newhostkey: true
+  register: gamepanel_src
+
+- name: Python-Umgebung anlegen
+  ansible.builtin.command: "python3 -m venv {{ gamepanel_dir }}/venv"
+  args:
+    creates: "{{ gamepanel_dir }}/venv/bin/python"
+
+- name: Ist das Panel installiert?
+  ansible.builtin.stat:
+    path: "{{ gamepanel_dir }}/venv/bin/gamepanel"
+  register: gamepanel_bin
+
+- name: Panel installieren/aktualisieren
+  ansible.builtin.command: >-
+    {{ gamepanel_dir }}/venv/bin/pip install --quiet --upgrade --force-reinstall {{ gamepanel_dir }}/src
+  when: gamepanel_src is changed or not gamepanel_bin.stat.exists
+  changed_when: true
+  notify: Game-Panel neu starten
+
+# ---------------------------------------------------------------- Konfiguration
+- name: Ordner /etc/gamepanel
+  ansible.builtin.file:
+    path: /etc/gamepanel
+    state: directory
+    owner: root
+    group: gamepanel
+    mode: "0750"
+
+- name: Ordner fuer den SSH-Schluessel
+  ansible.builtin.file:
+    path: /etc/gamepanel/keys
+    state: directory
+    owner: gamepanel
+    group: gamepanel
+    mode: "0700"
+
+- name: SSH-Schluessel des Panels erzeugen (einmalig)
+  ansible.builtin.command: >-
+    ssh-keygen -t ed25519 -a 100 -N "" -C gamepanel@{{ inventory_hostname }}
+    -f /etc/gamepanel/keys/panel_ed25519
+  args:
+    creates: /etc/gamepanel/keys/panel_ed25519
+  become: true
+  become_user: gamepanel
+
+- name: Oeffentlichen Schluessel auf den Controller holen (fuer die gmod-Rolle)
+  ansible.builtin.fetch:
+    src: /etc/gamepanel/keys/panel_ed25519.pub
+    dest: "{{ gamepanel_pubkey_controller }}"
+    flat: true
+  when: not ansible_check_mode
+
+- name: SSH-Kennungen der Spiele-Hosts abfragen
+  ansible.builtin.command: "ssh-keyscan -T 5 -t ed25519 {{ hostvars[item].ansible_host }}"
+  loop: "{{ gamepanel_game_hosts }}"
+  register: gamepanel_keyscan
+  changed_when: false
+  check_mode: false
+
+- name: known_hosts fuer das Panel
+  ansible.builtin.copy:
+    dest: /etc/gamepanel/known_hosts
+    owner: root
+    group: gamepanel
+    mode: "0640"
+    content: |
+      # Verwaltet durch Ansible (Rolle game_panel)
+      {% for r in gamepanel_keyscan.results %}
+      {% for zeile in r.stdout_lines | reject('match', '^#') %}
+      {{ zeile }}
+      {% endfor %}
+      {% endfor %}
+
+- name: config.yaml
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/gamepanel/config.yaml
+    owner: root
+    group: gamepanel
+    mode: "0640"
+  no_log: true
+  notify: Game-Panel neu starten
+
+# ---------------------------------------------------------------- Dienst
+- name: systemd-Unit aus dem Repo uebernehmen
+  ansible.builtin.copy:
+    src: "{{ gamepanel_dir }}/src/deploy/gamepanel.service"
+    dest: /etc/systemd/system/gamepanel.service
+    remote_src: true
+    mode: "0644"
+  notify:
+    - systemd neu laden
+    - Game-Panel neu starten
+  when: not ansible_check_mode
+
+- name: Handler jetzt ausfuehren
+  ansible.builtin.meta: flush_handlers
+
+- name: Panel starten und aktivieren
+  ansible.builtin.service:
+    name: gamepanel
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+- name: Adresse anzeigen
+  ansible.builtin.debug:
+    msg: "Game-Panel: http://{{ gamepanel_listen }}:{{ gamepanel_port }}"
