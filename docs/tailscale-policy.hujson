@@ -1,11 +1,10 @@
-// Tailnet-Policy fuer das Homelab (example.org)
-// Einfuegen: login.tailscale.com -> Access controls -> JSON editor -> alles ersetzen -> Save.
-// Die "tests" unten prueft Tailscale beim Speichern; schlaegt einer fehl, wird nicht gespeichert.
+// Tailscale-Policy - in der Admin-Konsole unter Access controls -> JSON editor einfuegen.
+// Diese Datei ist die Referenz; Aenderungen erst hier, dann in der Konsole.
 {
 	"tagOwners": {
-		// Nur fuer den OAuth-Client von Ansible, kein Geraet bekommt diesen Tag
-		"tag:ansible": ["autogroup:admin"],
-
+		"tag:ansible":    ["autogroup:admin"],
+		"tag:dns":        ["autogroup:admin", "tag:ansible"],
+		"tag:monitoring": ["autogroup:admin", "tag:ansible"],
 		"tag:vps":        ["autogroup:admin", "tag:ansible"],
 		"tag:gmod":       ["autogroup:admin", "tag:ansible"],
 		"tag:web":        ["autogroup:admin", "tag:ansible"],
@@ -19,28 +18,37 @@
 		{"src": ["autogroup:admin"], "dst": ["*"], "ip": ["*"]},
 		{"src": ["autogroup:admin"], "dst": ["192.168.1.0/24"], "ip": ["*"]},
 
-		// Ansible-Controller: nur SSH zum VPS (das Heimnetz erreicht er direkt)
+		// Ansible-Controller: nur SSH zum VPS
 		{"src": ["tag:controller"], "dst": ["tag:vps"], "ip": ["tcp:22"]},
 
 		// VPS: nur Spielport zur GMod-VM (kein SSH, kein RCON)
 		{"src": ["tag:vps"], "dst": ["tag:gmod"], "ip": ["udp:27015"]},
 
-		// VPS: nur HTTP/HTTPS (+ Grafana 3000) zu den Web-VMs
-		{"src": ["tag:vps"], "dst": ["tag:web"], "ip": ["tcp:80", "tcp:443", "tcp:3000"]},
+		// VPS: nur HTTP/HTTPS (+ Grafana 3000, Immich 2283) zu den Web-VMs
+		{"src": ["tag:vps"], "dst": ["tag:web"], "ip": ["tcp:80", "tcp:443", "tcp:3000", "tcp:2283"]},
+
+		// DNS (AdGuard) fuer Geraete und VPS
+		{"src": ["autogroup:member", "tag:vps"], "dst": ["tag:dns"], "ip": ["udp:53", "tcp:53"]},
+
+		// Prometheus: Node-Exporter auf dem VPS
+		{"src": ["tag:monitoring"], "dst": ["tag:vps"], "ip": ["tcp:9100"]},
 	],
 
 	"autoApprovers": {
-		"routes": {
-			"192.168.1.0/24": ["tag:router"],
-		},
+		"routes": {"192.168.1.0/24": ["tag:router"]},
 	},
 
 	"tests": [
+		{
+			"src":    "tag:monitoring",
+			"accept": ["tag:vps:9100"],
+			"deny":   ["tag:vps:22", "tag:gmod:22"],
+		},
 		{"src": "tag:vps", "proto": "udp", "accept": ["tag:gmod:27015"]},
 		{
 			"src":    "tag:vps",
 			"proto":  "tcp",
-			"accept": ["tag:web:443"],
+			"accept": ["tag:web:443", "tag:web:2283"],
 			"deny": [
 				"tag:gmod:22",
 				"tag:gmod:27015",
@@ -50,7 +58,12 @@
 				"192.168.1.1:443",
 			],
 		},
-		{"src": "tag:controller", "proto": "tcp", "accept": ["tag:vps:22"], "deny": ["tag:gmod:22", "tag:vps:443"]},
+		{
+			"src":    "tag:controller",
+			"proto":  "tcp",
+			"accept": ["tag:vps:22"],
+			"deny":   ["tag:gmod:22", "tag:vps:443"],
+		},
 		{"src": "tag:gmod", "proto": "tcp", "deny": ["tag:web:443", "tag:vps:22"]},
 	],
 }
