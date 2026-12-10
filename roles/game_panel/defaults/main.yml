@@ -1,6 +1,6 @@
 ---
 # Quelle des Panels (Repo Yamaui/game-panel)
-gamepanel_repo: git@github.com:Yamaui/game-panel.git     # privat -> per Deploy-Key
+gamepanel_repo: git@github.com:Yamaui/homelab-portal.git     # privat -> per Deploy-Key
 gamepanel_deploy_key: /root/.ssh/gamepanel_deploy
 gamepanel_version: main
 
