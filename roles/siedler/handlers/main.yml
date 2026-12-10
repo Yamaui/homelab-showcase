@@ -1,0 +1,13 @@
+---
+- name: Siedler neu starten
+  ansible.builtin.systemd_service:
+    name: siedler
+    state: restarted
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Caddy neu laden
+  ansible.builtin.systemd_service:
+    name: caddy
+    state: reloaded
+  when: not ansible_check_mode

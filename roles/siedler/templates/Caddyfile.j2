@@ -1,0 +1,19 @@
+# Verwaltet durch Ansible (Rolle siedler)
+# Nur HTTP im Heimnetz/Tailnet - TLS macht der Caddy auf dem VPS.
+:{{ siedler_http_port }} {
+	encode zstd gzip
+
+	# API + WebSockets
+	handle /game/* {
+		reverse_proxy 127.0.0.1:{{ siedler_backend_port }}
+	}
+	handle /health {
+		reverse_proxy 127.0.0.1:{{ siedler_backend_port }}
+	}
+
+	# Frontend (statische Dateien des aktuellen Stands)
+	handle {
+		root * {{ siedler_dir }}/current/frontend
+		file_server
+	}
+}

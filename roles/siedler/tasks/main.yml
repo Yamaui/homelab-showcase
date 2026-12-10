@@ -1,0 +1,138 @@
+---
+# ---------------------------------------------------------------- Pakete, Benutzer, Ordner
+- name: Pakete
+  ansible.builtin.apt:
+    name: [python3-venv, caddy]
+    state: present
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Benutzer
+  ansible.builtin.user:
+    name: "{{ siedler_user }}"
+    system: true
+    home: "{{ siedler_data }}"
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Ordner
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ siedler_dir }}", owner: root, mode: "0755" }
+    - { path: "{{ siedler_dir }}/releases", owner: root, mode: "0755" }
+    - { path: "{{ siedler_data }}", owner: "{{ siedler_user }}", mode: "0750" }
+    - { path: "{{ siedler_data }}/snapshots", owner: "{{ siedler_user }}", mode: "0750" }
+  loop_control:
+    label: "{{ item.path }}"
+
+# ---------------------------------------------------------------- Code vom Gitea-Repo
+# Laeuft auf dem Controller als admin_user (Semaphore setzt ein eigenes HOME -> feste Pfade)
+- name: Repo auf dem Controller aktualisieren
+  ansible.builtin.git:
+    repo: "{{ siedler_repo }}"
+    dest: "{{ siedler_cache }}"
+    version: "{{ siedler_version }}"
+    key_file: "{{ siedler_repo_key }}"
+    accept_newhostkey: true
+    force: true
+  delegate_to: localhost
+  become: false
+  register: siedler_git
+  check_mode: false
+
+# git archive kann das git-Modul nicht
+- name: Stand packen ({{ siedler_git.after[:8] }})  # noqa: command-instead-of-module
+  ansible.builtin.command:
+    cmd: "git archive --format=tar.gz -o /tmp/siedler-{{ siedler_git.after[:12] }}.tar.gz {{ siedler_git.after }}"
+    chdir: "{{ siedler_cache }}"
+    creates: "/tmp/siedler-{{ siedler_git.after[:12] }}.tar.gz"
+  delegate_to: localhost
+  become: false
+  check_mode: false
+
+- name: Release-Ordner
+  ansible.builtin.file:
+    path: "{{ siedler_dir }}/releases/{{ siedler_git.after[:12] }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Code auspacken
+  ansible.builtin.unarchive:
+    src: "/tmp/siedler-{{ siedler_git.after[:12] }}.tar.gz"
+    dest: "{{ siedler_dir }}/releases/{{ siedler_git.after[:12] }}"
+    owner: root
+    group: root
+    creates: "{{ siedler_dir }}/releases/{{ siedler_git.after[:12] }}/backend/requirements.txt"
+  when: not ansible_check_mode
+
+- name: Python-Umgebung und Abhaengigkeiten
+  ansible.builtin.pip:
+    requirements: "{{ siedler_dir }}/releases/{{ siedler_git.after[:12] }}/backend/requirements.txt"
+    virtualenv: "{{ siedler_dir }}/venv"
+    virtualenv_command: python3 -m venv
+  when: not ansible_check_mode
+
+- name: Aktuellen Stand umschalten
+  ansible.builtin.file:
+    src: "{{ siedler_dir }}/releases/{{ siedler_git.after[:12] }}"
+    dest: "{{ siedler_dir }}/current"
+    state: link
+    force: true
+  notify: Siedler neu starten
+  when: not ansible_check_mode
+
+- name: Alte Releases aufraeumen (die letzten {{ siedler_keep_releases }} bleiben)
+  ansible.builtin.shell: |
+    set -o pipefail
+    cd {{ siedler_dir }}/releases
+    ls -1t | grep -vx '{{ siedler_git.after[:12] }}' | tail -n +{{ siedler_keep_releases }} | xargs -r rm -rf --
+  args:
+    executable: /bin/bash
+  register: siedler_cleanup
+  changed_when: false
+  when: not ansible_check_mode
+
+# ---------------------------------------------------------------- Dienst + Caddy
+- name: Backend-Dienst
+  ansible.builtin.template:
+    src: siedler.service.j2
+    dest: /etc/systemd/system/siedler.service
+    mode: "0644"
+  notify: Siedler neu starten
+
+- name: Caddyfile
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: /etc/caddy/Caddyfile
+    owner: root
+    group: root
+    mode: "0644"
+    validate: caddy validate --adapter caddyfile --config %s
+  notify: Caddy neu laden
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Handler jetzt ausfuehren
+  ansible.builtin.meta: flush_handlers
+
+- name: Dienste aktiv
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [siedler, caddy]
+  when: not ansible_check_mode
+
+- name: Erreichbar? (ueber Caddy)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ siedler_http_port }}/health"
+  register: siedler_health
+  until: siedler_health.status == 200
+  retries: 10
+  delay: 3
+  when: not ansible_check_mode

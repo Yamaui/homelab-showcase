@@ -1,0 +1,26 @@
+# Verwaltet durch Ansible (Rolle siedler)
+[Unit]
+Description=Siedler - Backend (FastAPI/uvicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ siedler_user }}
+Group={{ siedler_user }}
+WorkingDirectory={{ siedler_dir }}/current/backend
+Environment=SNAPSHOT_DIR={{ siedler_data }}/snapshots
+Environment=ALLOWED_ORIGINS={{ siedler_origins | join(',') }}
+ExecStart={{ siedler_dir }}/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port {{ siedler_backend_port }} --proxy-headers
+Restart=on-failure
+RestartSec=5
+
+# Abschottung: schreiben darf der Dienst nur in die Spielstaende
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths={{ siedler_data }}
+
+[Install]
+WantedBy=multi-user.target

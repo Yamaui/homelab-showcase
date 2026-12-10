@@ -1,0 +1,21 @@
+---
+# Siedler (Hex-Brettspiel, FastAPI + WebSockets). Ablauf: docs/siedler.md
+
+# Quelle: Gitea-Repo. Der Controller holt es per SSH und packt den Stand mit "git archive"
+# (nur eingecheckte Dateien, kein .git) - die Maschine selbst braucht keinen Gitea-Zugang.
+siedler_gitea_host: "{{ hostvars['gitea']['ansible_host'] if 'gitea' in hostvars else '192.168.1.176' }}"
+siedler_repo: "ssh://git@{{ siedler_gitea_host }}:2222/admin/siedler.git"
+siedler_version: main
+siedler_repo_key: "/home/{{ admin_user }}/.ssh/id_ed25519"     # Schluessel des Controllers
+siedler_cache: "/home/{{ admin_user }}/.cache/siedler-src"     # Klon auf dem Controller
+
+siedler_user: siedler
+siedler_dir: /opt/siedler                  # releases/<commit>, current -> aktueller Stand, venv
+siedler_data: /var/lib/siedler             # snapshots/ (Spielstaende)
+siedler_keep_releases: 3
+
+siedler_backend_port: 8000                 # nur 127.0.0.1 - Caddy davor
+siedler_http_port: 80                      # Caddy: Frontend + /game/* -> Backend
+siedler_origins:
+  - https://siedler.example.org
+  - http://siedler.home

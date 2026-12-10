@@ -144,3 +144,10 @@
   become: true
   tags: [immich]
   roles: [immich]
+
+
+- name: Siedler
+  hosts: siedler_server
+  become: true
+  tags: [siedler]
+  roles: [siedler]
