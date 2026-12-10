@@ -1,2 +1,6 @@
 // Verwaltet durch Ansible (Rolle gmod) - Wert kommt aus dem Vault
 rcon_password "{{ gmod_rcon_password }}"
+{% if gmod_rcon_whitelist %}
+// Game-Panel: falsches Passwort fuehrt nie zur Sperre dieser Adresse
+sv_rcon_whitelist_address "{{ gmod_rcon_whitelist }}"
+{% endif %}

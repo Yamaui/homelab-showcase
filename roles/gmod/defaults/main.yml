@@ -95,3 +95,7 @@ gamepanel_ro_pubkey: "{{ lookup('ansible.builtin.file', gamepanel_pubkey_file, e
 # srcds beantwortet Statusabfragen (A2S) nur, wenn es an eine feste Adresse gebunden ist
 # (mit -ip 0.0.0.0 bleibt es stumm). Verkehr aus dem Tailnet wird lokal dorthin umgeleitet.
 gmod_bind_ip: "{{ ansible_host }}"
+
+# RCON-Fehlversuche von dieser Adresse fuehren nie zur IP-Sperre (Game-Panel).
+# Leer = keine Ausnahme.
+gmod_rcon_whitelist: "{{ hostvars['panel'].ansible_host | default('') if 'panel' in hostvars else '' }}"
