@@ -51,4 +51,5 @@ pv_weather_calendar: "*-*-* *:05:00"
 # (1x SEMS-Cloud, 1x wir) - kein weiteres Programm parallel anbinden.
 pv_wallbox_ip: ""
 pv_wallbox_unit: 247
-pv_wallbox_interval: 30      # Sekunden
+pv_wallbox_interval: 120     # Sekunden (30 s hat die Wallbox gestoert)
+pv_wallbox_backoff: 600      # Sekunden Ruhe nach einem Fehler
