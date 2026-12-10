@@ -1,4 +1,9 @@
 ---
+# ---------------------------------------------------------------- Swap
+- name: Swap
+  ansible.builtin.include_tasks: swap.yml
+  when: immich_swap_mb | int > 0
+
 # ---------------------------------------------------------------- Datenplatte
 - name: Datenplatte vorhanden?
   ansible.builtin.stat:

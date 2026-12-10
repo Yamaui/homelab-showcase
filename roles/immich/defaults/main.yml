@@ -17,3 +17,10 @@ immich_data_disk: /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1
 immich_data_mount: /srv/immich
 immich_upload_location: "{{ immich_data_mount }}/library"    # Fotos, Vorschaubilder, DB-Dumps
 immich_db_location: "{{ immich_data_mount }}/postgres"
+
+# Stabilitaet unter Last (grosse Uploads): Swap als Puffer + Speichergrenze pro Container.
+# Ueberschreitet ein Container seine Grenze, startet Docker nur ihn neu - die VM bleibt erreichbar.
+immich_swap_mb: 4096                    # 0 = kein Swap
+immich_swappiness: 10                   # Swap nur im Notfall
+immich_server_mem_limit: 4g
+immich_ml_mem_limit: 4g

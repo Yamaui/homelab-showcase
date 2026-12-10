@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Maschine | VM `immich`, ID 191, 192.168.1.191, pve02 |
-| Größe | 4 Kerne, 8 GB RAM, System 32 GB (`ssd-data`), Daten 300 GB (`ssd-bulk`, scsi1) |
+| Größe | 4 Kerne, 12 GB RAM, 4 GB Swap, System 32 GB (`ssd-data`), Daten 300 GB (`ssd-bulk`, scsi1) |
 | Software | Immich per Docker Compose, Version fest in `roles/immich/defaults/main.yml` |
 | Erreichbar | intern `http://192.168.1.191:2283`, öffentlich `https://immich.example.org` (Caddy auf dem VPS → Tailnet) |
 | Daten | `/srv/immich` (eigene Platte, Label `immich-data`): `library/` Fotos + Vorschaubilder + DB-Dumps, `postgres/` Datenbank |
@@ -42,6 +42,17 @@ Wird beim ersten Lauf auf der VM erzeugt (`/opt/immich/.db_password`, nur root) 
 Immich legt selbst täglich einen Datenbank-Dump unter `/srv/immich/library/backups` an. Für eine vollständige Sicherung braucht es `/srv/immich/library` komplett (Originale + Dumps). Das kommt mit der Backup-Maschine (restic).
 
 **Bis dahin ist Immich nur eine Kopie:** Originale auf den Handys nicht löschen und „Speicher freigeben“ in der App nicht verwenden.
+
+## Große Uploads (Stabilität)
+
+Nach einem großen Upload (Dez 2026: ~100 GB auf einmal) verarbeitet Immich alles gleichzeitig: Vorschaubilder, Gesichtserkennung, Smart Search, Videos. Mit 8 GB RAM und ohne Swap ist die VM damals eingefroren. Der Kernel hat ständig Programmcode neu von der Platte gelesen (Thrashing), und nicht einmal SSH hat noch geantwortet.
+
+Seitdem gilt:
+- 12 GB RAM
+- 4 GB Swap mit `vm.swappiness=10`, er wird also nur im Notfall genutzt
+- Speichergrenze pro Container (`immich_server_mem_limit`, `immich_ml_mem_limit`, je 4 GB). Überschreitet ein Container seine Grenze, startet Docker nur diesen Container neu, die VM bleibt erreichbar.
+
+Hängt es trotzdem: In Immich unter **Administration → Jobs** die Gleichzeitigkeit von Smart Search, Gesichtserkennung und Video-Transcoding auf 1 senken.
 
 ## Platte vergrößern
 
