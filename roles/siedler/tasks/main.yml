@@ -2,7 +2,7 @@
 # ---------------------------------------------------------------- Pakete, Benutzer, Ordner
 - name: Pakete
   ansible.builtin.apt:
-    name: [python3-venv, caddy]
+    name: [python3-venv, python3-packaging, caddy]
     state: present
   ignore_errors: "{{ ansible_check_mode }}"
 
