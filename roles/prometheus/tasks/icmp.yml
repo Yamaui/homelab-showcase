@@ -31,7 +31,7 @@
     dest: /etc/sysctl.d/60-ping.conf
     content: |
       # Verwaltet von Ansible (Rolle prometheus) - Ping fuer den Blackbox-Exporter
-      net.ipv4.ping_group_range = 0 2147483647
+      net.ipv4.ping_group_range = 0 65535
     mode: "0644"
   register: prometheus_ping_sysctl
 
