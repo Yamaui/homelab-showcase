@@ -23,3 +23,17 @@ gamepanel_game_hosts: "{{ groups['gmod'] | default([]) }}"
 
 # Oeffentlicher Schluessel wird hierhin auf den Controller kopiert -> gmod-Rolle verteilt ihn
 gamepanel_pubkey_controller: "{{ inventory_dir }}/../files/gamepanel/panel_ed25519.pub"
+
+# Intranet: Dienste-Seite; gruppe "Verwaltung" = Schnellzugriff auf der Werkzeuge-Seite
+gamepanel_portal_modus: dunkel
+gamepanel_portal_dienste:
+  - { name: Immich, url: "https://immich.example.org", text: "Fotos und Videos" }
+  - { name: Grafana, url: "https://grafana.example.org", text: "Dashboards" }
+  - { name: Vaultwarden, url: "https://vault.example.org", text: "Passwörter" }
+  - { name: Siedler, url: "http://siedler.home", text: "Brettspiel im Browser" }
+  - { name: Gitea, url: "http://gitea.home:3000", text: "Code und CI" }
+  - { name: Prometheus, url: "http://192.168.1.173:9090", text: "Metriken" }
+  - { name: Proxmox pve01, url: "https://192.168.1.151:8006", text: "NUC", gruppe: Verwaltung }
+  - { name: Proxmox pve02, url: "https://192.168.1.152:8006", text: "13900K", gruppe: Verwaltung }
+  - { name: Semaphore, url: "http://192.168.1.163:3000", text: "Ansible ausrollen", gruppe: Verwaltung }
+  - { name: AdGuard, url: "http://192.168.1.175", text: "DNS und Filter", gruppe: Verwaltung }

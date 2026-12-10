@@ -27,3 +27,13 @@ benutzer:
   - name: {{ b.name }}
     password_hash: "{{ b.password_hash }}"
 {% endfor %}
+
+portal:
+  modus: {{ gamepanel_portal_modus }}
+  dienste:
+{% for d in gamepanel_portal_dienste %}
+    - name: {{ d.name | to_json }}
+      url: {{ d.url | to_json }}
+      text: {{ d.text | default('') | to_json }}
+      gruppe: {{ d.gruppe | default('') | to_json }}
+{% endfor %}
