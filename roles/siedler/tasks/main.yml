@@ -91,7 +91,7 @@
   ansible.builtin.shell: |
     set -o pipefail
     cd {{ siedler_dir }}/releases
-    ls -1t | grep -vx '{{ siedler_git.after[:12] }}' | tail -n +{{ siedler_keep_releases }} | xargs -r rm -rf --
+    ls -1t | { grep -vx '{{ siedler_git.after[:12] }}' || true; } | tail -n +{{ siedler_keep_releases }} | xargs -r rm -rf --
   args:
     executable: /bin/bash
   register: siedler_cleanup
