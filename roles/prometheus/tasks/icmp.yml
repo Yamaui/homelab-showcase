@@ -23,3 +23,19 @@
     state: restarted
     daemon_reload: true
   when: prometheus_icmp_dropin is changed and not ansible_check_mode
+
+# Im unprivilegierten LXC hilft CAP_NET_RAW nicht. Stattdessen "Ping ohne Raw-Socket"
+# fuer alle Gruppen erlauben; der Blackbox-Exporter nutzt das zuerst.
+- name: Blackbox - Ping ohne Raw-Socket erlauben (ping_group_range)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/60-ping.conf
+    content: |
+      # Verwaltet von Ansible (Rolle prometheus) - Ping fuer den Blackbox-Exporter
+      net.ipv4.ping_group_range = 0 2147483647
+    mode: "0644"
+  register: prometheus_ping_sysctl
+
+- name: Blackbox - Einstellung sofort laden und Exporter neu starten
+  ansible.builtin.shell: sysctl -p /etc/sysctl.d/60-ping.conf && systemctl restart prometheus-blackbox-exporter
+  when: prometheus_ping_sysctl is changed and not ansible_check_mode
+  changed_when: true
