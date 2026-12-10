@@ -12,7 +12,7 @@ cache_ttl: 20
 log_level: INFO
 
 prometheus:
-  url: "{{ gamepanel_prometheus_url }}"
+  url: "{{ gamepanel_prometheus_url or gamepanel_prometheus_standard }}"
   timeout: 5.0
 
 ssh:
@@ -37,3 +37,20 @@ portal:
       text: {{ d.text | default('') | to_json }}
       gruppe: {{ d.gruppe | default('') | to_json }}
 {% endfor %}
+
+# ---------------------------------------------------------------- Portal Etappe 2
+ort: {{ gamepanel_portal_ort | to_json }}
+{% if gamepanel_pv_host | length > 0 and gamepanel_pv_password | length > 0 %}
+
+pv_datenbank:
+  host: {{ hostvars[gamepanel_pv_host].ansible_host | to_json }}
+  port: 5432
+  datenbank: {{ gamepanel_pv_database }}
+  benutzer: {{ gamepanel_pv_user }}
+  passwort: {{ gamepanel_pv_password | to_json }}
+  zeitzone: Europe/Berlin
+{% endif %}
+
+tailscale:
+  datei: /var/lib/gamepanel/tailscale.json
+  vps: {{ gamepanel_tailscale_vps | to_json }}

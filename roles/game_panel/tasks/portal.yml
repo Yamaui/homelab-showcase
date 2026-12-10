@@ -1,0 +1,83 @@
+---
+# Datenquellen des Intranets (Portal Etappe 2):
+#   * PV jetzt / Wetter jetzt  -> eigener Lesebenutzer in der PV-Datenbank
+#   * Tailscale                -> eigener Abruf-Dienst (das Panel selbst darf nicht ins Internet)
+
+# ---------------------------------------------------------------- PV-Datenbank
+- name: Portal - Lesebenutzer in der PV-Datenbank
+  community.postgresql.postgresql_user:
+    name: "{{ gamepanel_pv_user }}"
+    password: "{{ gamepanel_pv_password }}"
+    login_db: "{{ gamepanel_pv_database }}"
+  delegate_to: "{{ gamepanel_pv_host }}"
+  become: true
+  become_user: postgres
+  no_log: true
+  when: gamepanel_pv_host | length > 0 and gamepanel_pv_password | length > 0
+
+# "groups" ist ab community.postgresql 4 veraltet, laeuft aber auf allen Versionen.
+- name: Portal - nur lesen (pg_read_all_data)
+  community.postgresql.postgresql_membership:
+    groups: [pg_read_all_data]
+    target_roles: ["{{ gamepanel_pv_user }}"]
+    login_db: "{{ gamepanel_pv_database }}"
+  delegate_to: "{{ gamepanel_pv_host }}"
+  become: true
+  become_user: postgres
+  when: gamepanel_pv_host | length > 0 and gamepanel_pv_password | length > 0
+
+- name: Portal - Hinweis, wenn das PV-Passwort fehlt
+  ansible.builtin.debug:
+    msg: >-
+      vault_portal_pv_password fehlt im Vault - die Kacheln "PV jetzt" und "Wetter jetzt"
+      bleiben leer, bis es eingetragen ist.
+  when: gamepanel_pv_host | length > 0 and gamepanel_pv_password | length == 0
+
+# ---------------------------------------------------------------- Tailscale-Abruf
+# Secret nur fuer root lesbar; systemd liest die Datei, bevor es zu gamepanel wechselt.
+- name: Portal - Tailscale-Secret
+  ansible.builtin.copy:
+    dest: /etc/gamepanel/tailscale.env
+    content: "TAILSCALE_OAUTH_SECRET={{ gamepanel_tailscale_secret }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  when: gamepanel_tailscale_secret | length > 0
+
+- name: Portal - Tailscale-Abruf (systemd-Units aus dem Repo)
+  ansible.builtin.copy:
+    src: "{{ gamepanel_dir }}/src/deploy/{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    remote_src: true
+    mode: "0644"
+  loop: [gamepanel-tailscale.service, gamepanel-tailscale.timer]
+  register: gamepanel_ts_units
+  when: gamepanel_tailscale_secret | length > 0 and not ansible_check_mode
+
+- name: Portal - Tailscale-Abruf jede Minute
+  ansible.builtin.systemd_service:
+    name: gamepanel-tailscale.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ gamepanel_ts_units is changed }}"
+  when: gamepanel_tailscale_secret | length > 0 and not ansible_check_mode
+
+- name: Portal - Tailscale-Geraeteliste einmal sofort holen
+  ansible.builtin.command: systemctl start gamepanel-tailscale.service
+  register: gamepanel_ts_abruf
+  changed_when: false
+  failed_when: false
+  when: gamepanel_tailscale_secret | length > 0 and not ansible_check_mode
+
+- name: Portal - Tailscale-Abruf fehlgeschlagen?
+  ansible.builtin.debug:
+    msg: >-
+      Der Tailscale-Abruf ist fehlgeschlagen. Grund ansehen mit:
+      journalctl -u gamepanel-tailscale -n 20
+  when: gamepanel_ts_abruf.rc is defined and gamepanel_ts_abruf.rc != 0
+
+- name: Portal - Hinweis, wenn das Tailscale-Secret fehlt
+  ansible.builtin.debug:
+    msg: "vault_portal_tailscale_secret fehlt im Vault - die Kachel Tailscale bleibt leer."
+  when: gamepanel_tailscale_secret | length == 0

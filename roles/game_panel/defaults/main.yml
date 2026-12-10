@@ -37,3 +37,18 @@ gamepanel_portal_dienste:
   - { name: Proxmox pve02, url: "https://192.168.1.152:8006", text: "13900K", gruppe: Verwaltung }
   - { name: Semaphore, url: "http://192.168.1.163:3000", text: "Ansible ausrollen", gruppe: Verwaltung }
   - { name: AdGuard, url: "http://192.168.1.175", text: "DNS und Filter", gruppe: Verwaltung }
+
+# ---------------------------------------------------------------- Portal Etappe 2: Datenquellen
+# Prometheus fuer Proxmox-Nodes, VMs & Container und Ping (leer = erster Host der Gruppe monitoring)
+gamepanel_prometheus_standard: >-
+  {{ ('http://' ~ hostvars[groups['monitoring'][0]].ansible_host ~ ':9090')
+     if (groups['monitoring'] | default([])) | length > 0 else '' }}
+# PV jetzt / Wetter jetzt: eigener Benutzer nur mit Leserecht (pg_read_all_data)
+gamepanel_pv_host: "{{ 'goodwe' if 'goodwe' in groups['all'] else '' }}"
+gamepanel_pv_database: pv
+gamepanel_pv_user: portal_ro
+gamepanel_pv_password: "{{ vault_portal_pv_password | default('') }}"
+# Tailscale: OAuth-Client nur mit Devices -> Core -> Read; liegt nur in /etc/gamepanel/tailscale.env
+gamepanel_tailscale_secret: "{{ vault_portal_tailscale_secret | default('') }}"
+gamepanel_tailscale_vps: vps            # Name des VPS in der Tailscale-Konsole
+gamepanel_portal_ort: Erftstadt         # Ueberschrift der Wetter-Kachel

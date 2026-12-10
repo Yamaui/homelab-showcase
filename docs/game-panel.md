@@ -32,3 +32,25 @@ python3 -c 'import getpass,hashlib,secrets;p=getpass.getpass("Panel-Passwort: ")
 | Log | `garrysmod/console.log` |
 | Query-/RCON-Port | 27015 |
 | RCON-Passwort | aus dem Vault (`vault_gmod_rcon_password`) |
+
+## Intranet: Datenquellen (Portal Etappe 2)
+
+| Kachel | Quelle | Zugang |
+|---|---|---|
+| PV jetzt, Wetter jetzt | PV-Datenbank auf goodwe | Benutzer `portal_ro` (pg_read_all_data), Passwort `vault_portal_pv_password` |
+| Proxmox-Nodes, VMs & Container | Prometheus (pve-exporter, node_exporter, Job `blackbox_icmp`) | ohne Login, Heimnetz |
+| Tailscale | Timer `gamepanel-tailscale` -> `/var/lib/gamepanel/tailscale.json` | OAuth-Client nur Devices -> Core -> Read, `vault_portal_tailscale_secret` |
+
+Das Panel selbst darf nicht ins Internet (`IPAddressDeny=any`). Die Tailscale-Geraeteliste
+holt deshalb ein eigener Dienst; das Secret steht nur in `/etc/gamepanel/tailscale.env`
+(root, 0600).
+
+Pruefen:
+
+```bash
+systemctl list-timers gamepanel-tailscale.timer
+journalctl -u gamepanel-tailscale -n 20
+```
+
+Ping: Die Rolle `prometheus` pingt jede Maschine aus dem Inventar (Job `blackbox_icmp`,
+Labels `host` und `vmid`). Ausnehmen: `prometheus_blackbox_icmp_exclude: [name]`.

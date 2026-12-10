@@ -170,3 +170,7 @@
 - name: Adresse anzeigen
   ansible.builtin.debug:
     msg: "Game-Panel: http://{{ gamepanel_listen }}:{{ gamepanel_port }}"
+
+# ---------------------------------------------------------------- Portal Etappe 2
+- name: Datenquellen des Portals
+  ansible.builtin.include_tasks: portal.yml

@@ -34,3 +34,9 @@ prometheus_blackbox_http: >-
 prometheus_blackbox_dns: >-
   {{ groups['dns'] | default([]) | map('extract', hostvars, 'ansible_host') | list }}
 prometheus_blackbox_dns_query: example.org
+
+# ---------------------------------------------------------------- Portal Etappe 2: Ping
+# Jede Maschine aus dem Inventar wird angepingt (Portal: Status und Antwortzeit).
+# Labels: host = Name im Inventar, vmid = proxmox_vmid (falls gesetzt).
+prometheus_blackbox_icmp_exclude: []
+prometheus_blackbox_icmp: "{{ groups['all'] | difference(prometheus_blackbox_icmp_exclude) | list }}"

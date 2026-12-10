@@ -57,4 +57,20 @@ scrape_configs:
       - { source_labels: [__address__], target_label: __param_target }
       - { source_labels: [__param_target], target_label: instance }
       - { target_label: __address__, replacement: "127.0.0.1:{{ prometheus_blackbox_port }}" }
+{% if prometheus_blackbox_icmp | length > 0 %}
+
+  # Portal Etappe 2: Ping je Maschine aus dem Inventar
+  - job_name: blackbox_icmp
+    metrics_path: /probe
+    params: { module: [icmp] }
+    static_configs:
+{% for h in prometheus_blackbox_icmp | sort %}
+      - targets: [{{ (hostvars[h].ansible_host | default(h)) | to_json }}]
+        labels: { host: {{ h | to_json }}{% if hostvars[h].proxmox_vmid is defined %}, vmid: "{{ hostvars[h].proxmox_vmid }}"{% endif %} }
+{% endfor %}
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "127.0.0.1:{{ prometheus_blackbox_port }}" }
+{% endif %}
 {% endif %}

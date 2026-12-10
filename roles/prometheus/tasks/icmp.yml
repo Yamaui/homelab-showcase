@@ -1,0 +1,25 @@
+---
+# Ping (ICMP) braucht Raw-Sockets: dem Blackbox-Exporter genau dieses eine Recht geben.
+- name: Blackbox - Ordner fuer systemd-Ergaenzungen
+  ansible.builtin.file:
+    path: /etc/systemd/system/prometheus-blackbox-exporter.service.d
+    state: directory
+    mode: "0755"
+
+- name: Blackbox - Ping erlauben (CAP_NET_RAW)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/prometheus-blackbox-exporter.service.d/icmp.conf
+    content: |
+      # Verwaltet von Ansible (Rolle prometheus) - Ping fuer den Job blackbox_icmp
+      [Service]
+      AmbientCapabilities=CAP_NET_RAW
+      CapabilityBoundingSet=CAP_NET_RAW
+    mode: "0644"
+  register: prometheus_icmp_dropin
+
+- name: Blackbox - systemd neu laden und Exporter neu starten
+  ansible.builtin.systemd_service:
+    name: prometheus-blackbox-exporter
+    state: restarted
+    daemon_reload: true
+  when: prometheus_icmp_dropin is changed and not ansible_check_mode

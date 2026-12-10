@@ -27,3 +27,7 @@
     state: started
     enabled: true
   when: not ansible_check_mode
+
+# ---------------------------------------------------------------- Portal Etappe 2
+- name: Ping erlauben
+  ansible.builtin.include_tasks: icmp.yml

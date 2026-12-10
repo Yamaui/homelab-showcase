@@ -20,3 +20,10 @@ modules:
       valid_rcodes: [NOERROR]
       validate_answer_rrs:
         fail_if_not_matches_regexp: ['.*\tIN\tA\t.*']
+
+  # Portal Etappe 2: Ping je Maschine (Portal: Status und Antwortzeit)
+  icmp:
+    prober: icmp
+    timeout: 3s
+    icmp:
+      preferred_ip_protocol: ip4
