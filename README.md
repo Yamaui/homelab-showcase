@@ -94,6 +94,7 @@ playbooks/
   bootstrap.yml     erster Lauf auf einer neuen Maschine
   vm-anlegen.yml    VM aus Cloud-Init-Vorlage klonen
 roles/              eine Rolle pro Fähigkeit bzw. Dienst
+scripts/            Hilfsskripte (siehe unten)
 docs/               Betriebsdoku je Dienst
 .gitea/workflows/   CI (Syntax-Check, ansible-lint)
 ```
@@ -107,9 +108,18 @@ docs/               Betriebsdoku je Dienst
 | Netz | `tailscale`, `edge` (Caddy + nftables auf dem VPS), `adguard` |
 | Monitoring | `prometheus`, `prometheus_targets`, `grafana` |
 | Code & CI | `gitea`, `gitea_runner` |
-| Dienste | `vaultwarden`, `pv_logger`, `gmod`, `steamcmd`, `game_panel`, `webserver` |
+| Dienste | `vaultwarden`, `immich`, `siedler`, `pv_logger`, `gmod`, `steamcmd`, `game_panel`, `webserver` |
 | Bausteine | `docker`, `database_postgres`, `python_dev`, `java`, `gpu_nvidia` |
 | In Vorbereitung | `backup_client` (restic), `log_shipper` (Alloy → Loki) |
+
+### Hilfsskripte
+
+| Skript | Läuft auf | Zweck |
+|---|---|---|
+| `scripts/neue-maschine.py` | Controller | Nimmt eine neue Maschine ins Inventar auf: fragt Standort, IP, Fähigkeiten und Tailscale-Tags ab, schreibt `hosts.yml` und `host_vars` (Kommentare bleiben erhalten), prüft das Ergebnis mit `ansible-inventory`, holt den SSH-Host-Key und committet |
+| `scripts/neue-vm.sh` | Proxmox-Node | Legt interaktiv eine Debian-13-VM aus dem Cloud-Image an: Name, IP/VM-ID (clusterweit geprüft), Kerne, RAM, Systemplatte und beliebig viele Zusatzplatten mit Auswahl des Speichers samt freiem Platz und Warnung ab 85 % Füllstand |
+
+Die bereinigte Fassung dieses Repos erzeugt ein drittes Skript bei jedem Push automatisch (Gitea Action). Es nimmt nur freigegebene Pfade mit, ersetzt interne Adressen und Namen und bricht ab, wenn danach noch etwas Verdächtiges übrig ist. Das Skript selbst bleibt intern, weil es die Ersetzungsliste enthält.
 
 ---
 
