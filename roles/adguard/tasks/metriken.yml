@@ -72,7 +72,7 @@
   when: not ansible_check_mode
 
 - name: Metriken - einmal sofort abrufen
-  ansible.builtin.command: systemctl start adguard-metriken.service  # noqa: command-instead-of-module  (Einmal-Dienst sofort ausfuehren, Rueckgabewert wird ausgewertet)
+  ansible.builtin.command: systemctl start adguard-metriken.service  # noqa: command-instead-of-module
   changed_when: false
   failed_when: false
   register: adguard_metriken_lauf
