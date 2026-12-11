@@ -83,3 +83,7 @@
   ansible.builtin.debug:
     msg: "{{ adguard_abgleich.stdout_lines | default([]) }}"
   when: adguard_abgleich is changed
+
+# ---------------------------------------------------------------- Portal Etappe 3
+- name: Statistik fuer Prometheus und Portal
+  ansible.builtin.include_tasks: metriken.yml

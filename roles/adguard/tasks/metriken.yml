@@ -1,0 +1,84 @@
+---
+# AdGuard-Statistik fuer node_exporter -> Prometheus -> Portal/Grafana.
+# Das Passwort bleibt auf diesem Host: /etc/adguard-metriken.json (root, 0600).
+- name: Metriken - Zugangsdaten (nur root)
+  ansible.builtin.copy:
+    dest: /etc/adguard-metriken.json
+    content: "{{ {'benutzer': adguard_admin_user, 'passwort': adguard_admin_password} | to_json }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Metriken - Ordner fuer node_exporter
+  ansible.builtin.file:
+    path: "{{ adguard_metriken_datei | dirname }}"
+    state: directory
+    mode: "0755"
+
+- name: Metriken - Skript
+  ansible.builtin.template:
+    src: adguard-metriken.py.j2
+    dest: /usr/local/bin/adguard-metriken
+    mode: "0755"
+
+- name: Metriken - systemd-Dienst und Timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.inhalt }}"
+    mode: "0644"
+  loop:
+    - name: adguard-metriken.service
+      inhalt: |
+        # Verwaltet von Ansible (Rolle adguard)
+        [Unit]
+        Description=AdGuard-Statistik fuer den node_exporter
+        After=adguard.service
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/bin/adguard-metriken
+        NoNewPrivileges=true
+        ProtectSystem=strict
+        ProtectHome=true
+        PrivateTmp=true
+        ReadWritePaths={{ adguard_metriken_datei | dirname }}
+        RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+        IPAddressAllow=localhost
+        IPAddressDeny=any
+    - name: adguard-metriken.timer
+      inhalt: |
+        # Verwaltet von Ansible (Rolle adguard)
+        [Unit]
+        Description=AdGuard-Statistik jede Minute
+
+        [Timer]
+        OnBootSec=1min
+        OnUnitActiveSec=60s
+        AccuracySec=5s
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  register: adguard_metriken_units
+
+- name: Metriken - Timer aktivieren
+  ansible.builtin.systemd_service:
+    name: adguard-metriken.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ adguard_metriken_units is changed }}"
+  when: not ansible_check_mode
+
+- name: Metriken - einmal sofort abrufen
+  ansible.builtin.command: systemctl start adguard-metriken.service
+  changed_when: false
+  failed_when: false
+  register: adguard_metriken_lauf
+  when: not ansible_check_mode
+
+- name: Metriken - Abruf fehlgeschlagen?
+  ansible.builtin.debug:
+    msg: "AdGuard-Metriken: Abruf fehlgeschlagen. Grund: journalctl -u adguard-metriken -n 20"
+  when: adguard_metriken_lauf.rc is defined and adguard_metriken_lauf.rc != 0

@@ -54,3 +54,15 @@ journalctl -u gamepanel-tailscale -n 20
 
 Ping: Die Rolle `prometheus` pingt jede Maschine aus dem Inventar (Job `blackbox_icmp`,
 Labels `host` und `vmid`). Ausnehmen: `prometheus_blackbox_icmp_exclude: [name]`.
+
+## Intranet: Monitoring, Infrastruktur, Werkzeuge (Portal Etappe 3)
+
+| Seite | Kachel | Quelle |
+|---|---|---|
+| Monitoring | Oeffentliche Dienste, Speicherplatz, Arbeitsspeicher, Ausfaelle | Prometheus (Blackbox, node_exporter, pve-exporter) |
+| Infrastruktur | AdGuard | Timer `adguard-metriken` auf dem AdGuard-Host -> node_exporter -> Prometheus |
+| Infrastruktur | Tailscale | Datei des Timers `gamepanel-tailscale`, Weiterleitungen aus `edge_sites`/`edge_forwards` |
+| Werkzeuge | Gitea, Betriebsdoku | Gitea-API, Token `vault_portal_gitea_token` (nur repository: Lesen) |
+
+Das AdGuard-Passwort bleibt auf dem AdGuard-Host (`/etc/adguard-metriken.json`, root 0600).
+Pruefen: `journalctl -u adguard-metriken -n 20`, Werte: `cat /var/lib/prometheus/node-exporter/adguard.prom`.

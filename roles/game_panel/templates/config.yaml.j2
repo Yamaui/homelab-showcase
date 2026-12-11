@@ -54,3 +54,23 @@ pv_datenbank:
 tailscale:
   datei: /var/lib/gamepanel/tailscale.json
   vps: {{ gamepanel_tailscale_vps | to_json }}
+
+# ---------------------------------------------------------------- Portal Etappe 3
+{% if gamepanel_gitea_url | length > 0 and gamepanel_gitea_token | length > 0 %}
+gitea:
+  url: {{ gamepanel_gitea_url | to_json }}
+  token: {{ gamepanel_gitea_token | to_json }}
+  doku_repo: {{ gamepanel_doku_repo | to_json }}
+  doku_pfad: docs
+{% endif %}
+{% if 'vps' in groups['all'] %}
+
+# Was der VPS ins Tailnet weiterleitet (aus edge_sites / edge_forwards des VPS)
+vps_weiterleitungen:
+{% for s in hostvars['vps'].edge_sites | default([]) if s.enabled | default(true) %}
+  - {{ s.host.split('.')[0] | to_json }}
+{% endfor %}
+{% for f in hostvars['vps'].edge_forwards | default([]) %}
+  - {{ (f.name ~ ' ' ~ (f.proto | upper) ~ ' ' ~ f.port) | to_json }}
+{% endfor %}
+{% endif %}

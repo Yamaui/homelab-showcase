@@ -52,3 +52,9 @@ gamepanel_pv_password: "{{ vault_portal_pv_password | default('') }}"
 gamepanel_tailscale_secret: "{{ vault_portal_tailscale_secret | default('') }}"
 gamepanel_tailscale_vps: vps            # Name des VPS in der Tailscale-Konsole
 gamepanel_portal_ort: Erftstadt         # Ueberschrift der Wetter-Kachel
+
+# ---------------------------------------------------------------- Portal Etappe 3: Gitea
+# Token nur mit "repository: Lesen" (Gitea -> Einstellungen -> Anwendungen)
+gamepanel_gitea_url: "{{ ('http://' ~ hostvars['gitea'].ansible_host ~ ':3000') if 'gitea' in groups['all'] else '' }}"
+gamepanel_gitea_token: "{{ vault_portal_gitea_token | default('') }}"
+gamepanel_doku_repo: admin/homelab-ansible

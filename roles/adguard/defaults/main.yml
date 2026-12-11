@@ -30,3 +30,7 @@ adguard_local_domain: home
 adguard_local_network: "{{ home_network | default('192.168.1.0/24') }}"
 # Zusaetzliche Namen (Name ohne Domain -> IP), z. B. fritz: 192.168.1.1
 adguard_extra_names: {}
+
+# ---------------------------------------------------------------- Portal Etappe 3: Statistik
+# Datei fuer den node_exporter (Textfile-Collector); Abruf jede Minute per Timer
+adguard_metriken_datei: "{{ monitoring_textfile_dir | default('/var/lib/prometheus/node-exporter') }}/adguard.prom"

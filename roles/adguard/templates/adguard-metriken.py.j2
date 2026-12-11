@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""AdGuard-Statistik fuer den node_exporter (verwaltet von Ansible, Rolle adguard).
+
+Laeuft jede Minute per Timer auf dem AdGuard-Host, fragt AdGuard lokal ab und schreibt
+{{ adguard_metriken_datei }}. Das Passwort bleibt auf diesem Host
+(/etc/adguard-metriken.json, nur root lesbar); Prometheus und das Portal sehen nur Zahlen.
+"""
+import base64
+import json
+import os
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ZIEL = "{{ adguard_metriken_datei }}"
+BASIS = "http://127.0.0.1:{{ adguard_web_port }}/control"
+with open(os.environ.get("ADGUARD_ZUGANG", "/etc/adguard-metriken.json"), encoding="utf-8") as _f:
+    _ZUGANG = json.load(_f)
+ANMELDUNG = "Basic " + base64.b64encode(
+    (_ZUGANG["benutzer"] + ":" + _ZUGANG["passwort"]).encode()
+).decode()
+
+
+def hole(pfad):
+    anfrage = urllib.request.Request(f"{BASIS}/{pfad}", headers={"Authorization": ANMELDUNG})
+    with urllib.request.urlopen(anfrage, timeout=20) as antwort:
+        return json.loads(antwort.read() or b"null")
+
+
+def label(wert):
+    return str(wert).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+
+
+def metrik(name, wert, **labels):
+    teile = ",".join(k + '="' + label(v) + '"' for k, v in labels.items())
+    return name + "{" + teile + "} " + format(wert, ".0f")
+
+
+def rangliste(eintraege):
+    """AdGuard liefert [{"name": anzahl}, ...]."""
+    for eintrag in eintraege or []:
+        if isinstance(eintrag, dict):
+            for name, anzahl in eintrag.items():
+                yield str(name), float(anzahl)
+
+
+def zeitraum_stunden():
+    try:
+        return float(hole("stats/config")["interval"]) / 3_600_000  # neue API: Millisekunden
+    except (urllib.error.HTTPError, KeyError, TypeError, ValueError):
+        return float(hole("stats_info")["interval"]) * 24  # alte API: Tage
+
+
+def main():
+    status = hole("status")
+    stats = hole("stats")
+    namen = {}
+    try:
+        clients = hole("clients")
+        for c in clients.get("auto_clients") or []:
+            if c.get("ip") and c.get("name"):
+                namen[c["ip"]] = c["name"]
+        for c in clients.get("clients") or []:  # selbst angelegte Namen gewinnen
+            for kennung in c.get("ids") or []:
+                namen[kennung] = c.get("name") or kennung
+    except (urllib.error.URLError, OSError, ValueError, AttributeError):
+        pass
+
+    geblockt = sum(
+        float(stats.get(k) or 0)
+        for k in ("num_blocked_filtering", "num_replaced_safebrowsing", "num_replaced_parental")
+    )
+    zeilen = [
+        "# HELP adguard_abruf_zeitstempel Zeitpunkt des letzten erfolgreichen Abrufs",
+        "# TYPE adguard_abruf_zeitstempel gauge",
+        f"adguard_abruf_zeitstempel {time.time():.0f}",
+        "# TYPE adguard_schutz_aktiv gauge",
+        f"adguard_schutz_aktiv {1 if status.get('protection_enabled') else 0}",
+        "# TYPE adguard_anfragen gauge",
+        f"adguard_anfragen {float(stats.get('num_dns_queries') or 0):.0f}",
+        "# TYPE adguard_geblockt gauge",
+        f"adguard_geblockt {geblockt:.0f}",
+        "# TYPE adguard_antwortzeit_sekunden gauge",
+        f"adguard_antwortzeit_sekunden {float(stats.get('avg_processing_time') or 0):.6f}",
+        "# TYPE adguard_zeitraum_stunden gauge",
+        f"adguard_zeitraum_stunden {zeitraum_stunden():.0f}",
+        "# TYPE adguard_top_geblockt gauge",
+    ]
+    for platz, (domain, anzahl) in enumerate(list(rangliste(stats.get("top_blocked_domains")))[:5], 1):
+        zeilen.append(metrik("adguard_top_geblockt", domain=domain, platz=platz, wert=anzahl))
+    zeilen.append("# TYPE adguard_top_geraet gauge")
+    for platz, (ip, anzahl) in enumerate(list(rangliste(stats.get("top_clients")))[:5], 1):
+        geraet = namen.get(ip, ip)
+        zeilen.append(metrik("adguard_top_geraet", geraet=geraet, platz=platz, wert=anzahl))
+
+    ordner = os.path.dirname(ZIEL)
+    fd, tmp = tempfile.mkstemp(dir=ordner, prefix=".adguard-", suffix=".prom")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as datei:
+            datei.write("\n".join(zeilen) + "\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, ZIEL)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (urllib.error.URLError, OSError, ValueError, KeyError) as fehler:
+        # Alte Datei bleibt stehen; das Portal erkennt veraltete Werte am Zeitstempel.
+        print(f"AdGuard-Abruf fehlgeschlagen: {type(fehler).__name__}: {fehler}", file=sys.stderr)
+        sys.exit(1)
