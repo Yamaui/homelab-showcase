@@ -1,0 +1,54 @@
+---
+# srcds/SteamCMD legen Ordner mit festen Rechten an (z. B. 0744). Ein chmod setzt bei
+# ACLs die "mask" mit herunter - dann ist u:gamepanel-ro:r-x nur noch "effective: r--"
+# und der Lesebenutzer kommt nicht mehr in den Ordner (z. B. garrysmod/cache/srcds).
+# Deshalb: Rechte regelmaessig und nach jedem Serverstart wieder geradeziehen.
+- name: ACL-Pflege - Dienst
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/gmod-panel-acl.service
+    mode: "0644"
+    content: |
+      # Verwaltet von Ansible (Rolle gmod) - Leserechte fuer {{ gamepanel_ro_user }} erneuern
+      [Unit]
+      Description=GMod - Leserechte fuer das Game-Panel erneuern
+
+      [Service]
+      Type=oneshot
+      Nice=10
+      IOSchedulingClass=idle
+      # -P: Links nicht folgen; X: Ausfuehren nur fuer Ordner (und schon ausfuehrbare Dateien)
+      ExecStart=/usr/bin/setfacl -R -P -m u:{{ gamepanel_ro_user }}:rX -m d:u:{{ gamepanel_ro_user }}:rX -m m::rX -m d:m::rX {{ gmod_dir }}
+  register: gmod_acl_dienst
+
+- name: ACL-Pflege - Timer (alle 15 Minuten)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/gmod-panel-acl.timer
+    mode: "0644"
+    content: |
+      # Verwaltet von Ansible (Rolle gmod)
+      [Unit]
+      Description=GMod - Leserechte fuer das Game-Panel regelmaessig erneuern
+
+      [Timer]
+      OnBootSec=5min
+      OnUnitActiveSec=15min
+      RandomizedDelaySec=60
+
+      [Install]
+      WantedBy=timers.target
+  register: gmod_acl_timer
+
+- name: ACL-Pflege - Timer aktivieren
+  ansible.builtin.systemd_service:
+    name: gmod-panel-acl.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ gmod_acl_dienst is changed or gmod_acl_timer is changed }}"
+  when: not ansible_check_mode
+
+- name: ACL-Pflege - jetzt einmal ausfuehren
+  ansible.builtin.systemd_service:
+    name: gmod-panel-acl.service
+    state: started
+  changed_when: false
+  when: not ansible_check_mode

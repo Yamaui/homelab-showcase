@@ -62,3 +62,7 @@
     group: root
     mode: "0644"
   notify: gmod_ssh_reload
+
+# ---------------------------------------------------------------- gmod-panel-acl
+- name: Leserechte dauerhaft pflegen (srcds setzt die ACL-Maske zurueck)
+  ansible.builtin.include_tasks: acl_pflege.yml
