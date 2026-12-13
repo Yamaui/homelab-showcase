@@ -1,0 +1,118 @@
+---
+- name: IONOS-Schluessel vorhanden?
+  ansible.builtin.assert:
+    that: intern_ionos_token | length > 10 and '.' in intern_ionos_token
+    fail_msg: >-
+      vault_ionos_dns_token fehlt oder hat nicht die Form "praefix.geheimnis"
+      (IONOS: developer.hosting.ionos.de -> API-Keys).
+    quiet: true
+
+- name: Aktive Namen bestimmen (host im Inventar oder feste ip)
+  ansible.builtin.set_fact:
+    intern_aktiv: >-
+      {{ intern_sites | selectattr('ip', 'defined') | list
+         + intern_sites | rejectattr('ip', 'defined') | selectattr('host', 'in', groups['all']) | list }}
+    intern_fehlend: >-
+      {{ intern_sites | rejectattr('ip', 'defined') | rejectattr('host', 'in', groups['all'])
+         | map(attribute='name') | list }}
+
+- name: Caddy-Paketquelle
+  ansible.builtin.deb822_repository:
+    name: caddy
+    types: deb
+    uris: https://dl.cloudsmith.io/public/caddy/stable/deb/debian
+    suites: any-version
+    components: main
+    signed_by: https://dl.cloudsmith.io/public/caddy/stable/gpg.key
+  register: intern_caddy_repo
+
+- name: Paketlisten aktualisieren
+  ansible.builtin.apt:
+    update_cache: true
+  when: intern_caddy_repo is changed
+
+- name: Caddy installieren
+  ansible.builtin.apt:
+    name: caddy
+    state: present
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# Das IONOS-DNS-Modul ist nicht im Paket. "caddy add-package" holt einen Build mit Modul
+# von caddyserver.com und ersetzt /usr/bin/caddy - danach darf apt das nicht ueberschreiben.
+- name: Caddy-Module pruefen
+  ansible.builtin.command: caddy list-modules --skip-standard
+  register: intern_caddy_module
+  changed_when: false
+  check_mode: false
+
+- name: IONOS-DNS-Modul hinzufuegen
+  ansible.builtin.command: caddy add-package github.com/caddy-dns/ionos
+  when: "'dns.providers.ionos' not in intern_caddy_module.stdout and not ansible_check_mode"
+  changed_when: true
+  notify: Caddy neu starten
+
+- name: Caddy-Paket festhalten (sonst ersetzt ein Update den Build mit IONOS-Modul)
+  ansible.builtin.dpkg_selections:
+    name: caddy
+    selection: hold
+  when: not ansible_check_mode
+
+- name: IONOS-Schluessel fuer Caddy (nur root lesbar)
+  ansible.builtin.copy:
+    dest: /etc/caddy/ionos.env
+    content: "IONOS_API_TOKEN={{ intern_ionos_token }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Caddy neu starten
+
+- name: Ordner fuer systemd-Ergaenzung
+  ansible.builtin.file:
+    path: /etc/systemd/system/caddy.service.d
+    state: directory
+    mode: "0755"
+
+- name: Caddy bekommt den Schluessel aus der Datei
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/caddy.service.d/ionos.conf
+    content: |
+      # Verwaltet von Ansible (Rolle intern_proxy)
+      [Service]
+      EnvironmentFile=/etc/caddy/ionos.env
+      # Paket-Unit startet mit --environ und schreibt damit den Schluessel ins Journal
+      ExecStart=
+      ExecStart=/usr/bin/caddy run --config /etc/caddy/Caddyfile
+    mode: "0644"
+  register: intern_caddy_dropin
+
+- name: systemd neu laden
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: intern_caddy_dropin is changed and not ansible_check_mode
+  notify: Caddy neu starten
+
+- name: Caddyfile
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: /etc/caddy/Caddyfile
+    owner: root
+    group: caddy
+    mode: "0644"
+    # Pruefen mit Schluessel, sonst meldet das IONOS-Modul einen leeren Token
+    validate: "/bin/sh -c 'set -a; . /etc/caddy/ionos.env; caddy validate --adapter caddyfile --config %s'"
+  notify: Caddy neu laden
+  when: not ansible_check_mode
+
+- name: Caddy starten und aktivieren
+  ansible.builtin.systemd_service:
+    name: caddy
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+- name: Namen anzeigen
+  ansible.builtin.debug:
+    msg: >-
+      Aktiv: {{ intern_aktiv | map(attribute='name') | map('regex_replace', '$', '.' ~ intern_domain) | join(', ') }}.
+      {{ ('Uebersprungen (Host nicht im Inventar): ' ~ intern_fehlend | join(', ')) if intern_fehlend else '' }}

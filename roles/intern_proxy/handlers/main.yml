@@ -1,0 +1,11 @@
+---
+- name: Caddy neu laden
+  ansible.builtin.systemd_service:
+    name: caddy
+    state: reloaded
+
+# Neues Programm (Modul) oder neuer Schluessel: reload reicht nicht.
+- name: Caddy neu starten
+  ansible.builtin.systemd_service:
+    name: caddy
+    state: restarted

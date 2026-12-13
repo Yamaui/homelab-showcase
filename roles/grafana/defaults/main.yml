@@ -30,3 +30,9 @@ grafana_community_dashboards:
 # Eigene Dashboards (JSON) aus dem Repo: files/grafana/dashboards/<Ordner>/*.json
 grafana_dashboards_src: "{{ inventory_dir }}/../files/grafana/dashboards"
 grafana_dashboards_dir: /var/lib/grafana/dashboards
+
+# ---------------------------------------------------------------- Warnungen (ntfy)
+# Push aufs Handy ueber ntfy. Das Thema ist wie ein Passwort (wer es kennt, liest mit):
+# langer Zufallsname, nur im Vault. Leer = keine Warnungen einrichten.
+grafana_ntfy_url: https://ntfy.sh
+grafana_ntfy_topic: "{{ vault_ntfy_topic | default('') }}"

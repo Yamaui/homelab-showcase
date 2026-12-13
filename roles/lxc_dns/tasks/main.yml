@@ -1,0 +1,54 @@
+---
+# Nur fuer LXC auf Proxmox. VMs (Cloud-Init) und der VPS bleiben unberuehrt.
+- name: Gaeste im Cluster abfragen
+  ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+  delegate_to: "{{ lxc_dns_pve }}"
+  become: false
+  run_once: true
+  register: lxc_dns_cluster
+  changed_when: false
+  check_mode: false
+
+- name: DNS setzen
+  vars:
+    lxc_dns_gast: >-
+      {{ lxc_dns_cluster.stdout | from_json | selectattr('vmid', 'equalto', proxmox_vmid | int)
+         | selectattr('type', 'equalto', 'lxc') | list | first | default({}) }}
+  when: proxmox_vmid is defined and lxc_dns_gast.node is defined
+  block:
+    - name: Aktuelle Einstellung in Proxmox
+      ansible.builtin.command: >-
+        pvesh get /nodes/{{ lxc_dns_gast.node }}/lxc/{{ proxmox_vmid }}/config --output-format json
+      delegate_to: "{{ lxc_dns_pve }}"
+      become: false
+      register: lxc_dns_cfg
+      changed_when: false
+      check_mode: false
+
+    # Dauerhaft: Proxmox schreibt das bei jedem Start in /etc/resolv.conf
+    - name: In Proxmox eintragen (gilt ab dem naechsten Start)
+      ansible.builtin.command:
+        argv:
+          - pvesh
+          - set
+          - "/nodes/{{ lxc_dns_gast.node }}/lxc/{{ proxmox_vmid }}/config"
+          - --nameserver
+          - "{{ lxc_dns_server | join(' ') }}"
+          - --searchdomain
+          - "{{ lxc_dns_search }}"
+      delegate_to: "{{ lxc_dns_pve }}"
+      become: false
+      changed_when: true
+      when: >-
+        (lxc_dns_cfg.stdout | from_json).nameserver | default('') != lxc_dns_server | join(' ')
+        or (lxc_dns_cfg.stdout | from_json).searchdomain | default('') != lxc_dns_search
+
+    # Sofort: dieselben Werte im laufenden Container, ohne Neustart
+    - name: Im laufenden Container setzen
+      ansible.builtin.template:
+        src: resolv.conf.j2
+        dest: /etc/resolv.conf
+        owner: root
+        group: root
+        mode: "0644"
+        follow: false

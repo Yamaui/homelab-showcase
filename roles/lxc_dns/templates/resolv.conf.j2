@@ -1,0 +1,6 @@
+# --- BEGIN PVE ---
+search {{ lxc_dns_search }}
+{% for s in lxc_dns_server %}
+nameserver {{ s }}
+{% endfor %}
+# --- END PVE ---

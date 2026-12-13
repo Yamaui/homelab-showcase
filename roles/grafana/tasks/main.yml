@@ -67,6 +67,11 @@
   ansible.builtin.include_tasks: pv_user.yml
   when: grafana_pv_host | length > 0
 
+# ---------------------------------------------------------------- Warnungen
+- name: Warnungen (ntfy)
+  ansible.builtin.include_tasks: alerting.yml
+  when: grafana_ntfy_topic | length > 0
+
 - name: Grafana aktivieren
   ansible.builtin.service:
     name: grafana-server

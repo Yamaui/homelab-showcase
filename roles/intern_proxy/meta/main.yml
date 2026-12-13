@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: admin
+  description: Interner Reverse-Proxy (Caddy) mit Let's-Encrypt-Wildcard ueber IONOS-DNS
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

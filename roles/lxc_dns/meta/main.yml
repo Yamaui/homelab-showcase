@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: admin
+  description: DNS-Server der LXC-Container in Proxmox und im laufenden Container setzen
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

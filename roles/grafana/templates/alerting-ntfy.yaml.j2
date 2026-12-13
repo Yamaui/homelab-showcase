@@ -1,0 +1,23 @@
+# Verwaltet von Ansible (Rolle grafana) - Aenderungen in der Oberflaeche gehen verloren.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: ntfy
+    receivers:
+      - uid: ntfy-handy
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          # Vordefinierte ntfy-Vorlage "grafana" macht aus dem Webhook Titel + Text
+          url: {{ (grafana_ntfy_url ~ '/' ~ grafana_ntfy_topic ~ '?template=grafana') | to_json }}
+          httpMethod: POST
+
+# Alle Warnungen an ntfy; pro Warnregel eine Nachricht, Wiederholung taeglich
+policies:
+  - orgId: 1
+    receiver: ntfy
+    group_by: [grafana_folder, alertname]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 24h

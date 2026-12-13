@@ -1,0 +1,46 @@
+# Verwaltet von Ansible (Rolle intern_proxy) - Namen in roles/intern_proxy/defaults/main.yml
+{
+{% if intern_acme_email %}
+	email {{ intern_acme_email }}
+{% endif %}
+	# Kein Port 80 noetig: Zertifikate kommen ueber die DNS-Challenge
+	auto_https disable_redirects
+}
+
+# Ein Wildcard-Zertifikat fuer alle Namen: in den oeffentlichen Zertifikats-Logs (CT)
+# steht nur *.{{ intern_domain }}, nicht die Liste der Dienste.
+*.{{ intern_domain }} {
+	tls {
+		dns ionos {env.IONOS_API_TOKEN}
+		# Fuer die Pruefung des TXT-Eintrags oeffentliche Resolver, nicht AdGuard
+		# (der beantwortet *.{{ intern_domain }} selbst).
+		resolvers 9.9.9.9 1.1.1.1
+	}
+	encode zstd gzip
+	header -Server
+
+{% for s in intern_aktiv %}
+{% set ziel = s.ip if s.ip is defined else hostvars[s.host].ansible_host %}
+	@{{ s.name }} host {{ s.name }}.{{ intern_domain }}
+	handle @{{ s.name }} {
+{% if s.scheme | default('http') == 'https' %}
+		reverse_proxy https://{{ ziel }}:{{ s.port }} {
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+{% else %}
+		reverse_proxy http://{{ ziel }}:{{ s.port }}
+{% endif %}
+	}
+
+{% endfor %}
+	handle {
+		respond "Unbekannter Name. Bekannt: {{ intern_aktiv | map(attribute='name') | join(', ') }}" 404
+	}
+}
+
+# Unverschluesselt: nur auf HTTPS umleiten
+http://*.{{ intern_domain }} {
+	redir https://{host}{uri} permanent
+}

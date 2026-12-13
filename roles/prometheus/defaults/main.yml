@@ -30,6 +30,12 @@ prometheus_blackbox_http: >-
      | map(attribute='edge_sites', default=[]) | flatten
      | selectattr('enabled', 'defined') | selectattr('enabled')
      | map(attribute='host') | map('regex_replace', '^(.*)$', 'https://\1/') | list }}
+# Intern: alle Namen des internen Proxys (Gruppe intern_proxy) als https://<name>.<domain>/
+# Braucht AdGuard als DNS auf dem Prometheus-Host.
+prometheus_blackbox_intern: >-
+  {{ groups['intern_proxy'] | default([]) | map('extract', hostvars)
+     | map(attribute='intern_sites', default=[]) | flatten | map(attribute='name')
+     | map('regex_replace', '^(.*)$', 'https://\1.home.example.org/') | list }}
 # DNS-Server, die eine Testanfrage beantworten muessen (AdGuard, Gruppe dns)
 prometheus_blackbox_dns: >-
   {{ groups['dns'] | default([]) | map('extract', hostvars, 'ansible_host') | list }}

@@ -1,0 +1,27 @@
+---
+# Interner Reverse-Proxy: <name>.home.example.org -> Dienste im Heimnetz, ohne :Port.
+# Echte Zertifikate von Let's Encrypt ueber die DNS-Challenge bei IONOS (ein Wildcard-
+# Zertifikat fuer *.home.example.org). Oeffentlich gibt es KEINEN DNS-Eintrag - die
+# Namen loest nur AdGuard auf, also nur im Heimnetz und im Tailnet.
+intern_domain: "{{ intern_proxy_domain | default('home.example.org') }}"
+intern_acme_email: ""                       # optional: Hinweise von Let's Encrypt
+
+# IONOS DNS-API: Schluessel "praefix.geheimnis" (developer.hosting.ionos.de -> API-Keys)
+intern_ionos_token: "{{ vault_ionos_dns_token | default('') }}"
+
+# Name -> Ziel. host = Name im Inventar (fehlt er, wird der Eintrag uebersprungen),
+# alternativ ip: fuer Geraete ausserhalb des Inventars (z. B. fritz -> 192.168.1.1).
+# scheme https: Ziel hat ein eigenes (selbstsigniertes) Zertifikat, z. B. Proxmox.
+# Eigene Liste: intern_sites in inventory/group_vars/intern_proxy.yml ueberschreiben.
+intern_sites:
+  - { name: portal, host: panel, port: 8080 }
+  - { name: gitea, host: gitea, port: 3000 }
+  - { name: grafana, host: grafana, port: 3000 }
+  - { name: semaphore, host: ansible, port: 3000 }
+  - { name: adguard, host: adguard, port: 80 }
+  - { name: prometheus, host: prometheus, port: 9090 }
+  - { name: immich, host: immich, port: 2283 }
+  - { name: vault, host: vault, port: 80 }
+  - { name: siedler, host: siedler, port: 80 }
+  - { name: pve01, host: pve01, port: 8006, scheme: https }
+  - { name: pve02, host: pve02, port: 8006, scheme: https }

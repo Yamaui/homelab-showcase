@@ -1,0 +1,44 @@
+# Verwaltet von Ansible (Rolle grafana, files/alerting) - nicht in der Oberflaeche aendern.
+# Caddy verlaengert 30 Tage vor Ablauf. Bei < 14 Tagen hakt also etwas (IONOS-Key, DNS, Let's Encrypt).
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: zertifikate
+    folder: Homelab
+    interval: 1h
+    rules:
+      - uid: zertifikat-laeuft-ab
+        title: Zertifikat laeuft bald ab
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              # Tage bis zum Ablauf, je Adresse (oeffentlich ueber den VPS + intern ueber den Proxy)
+              expr: >-
+                min by (instance) ((probe_ssl_earliest_cert_expiry{job=~"blackbox_https|blackbox_intern"} - time()) / 86400)
+              instant: true
+              range: false
+          - refId: C
+            relativeTimeRange: { from: 0, to: 0 }
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [14] }
+        for: 0s
+        # Seite nicht erreichbar = kein Zertifikatswert -> hier kein Alarm (das ist ein anderes Thema)
+        noDataState: OK
+        execErrState: Error
+        labels:
+          schwere: warnung
+        annotations:
+          summary: 'Zertifikat fuer {{ $labels.instance }} laeuft in {{ printf "%.0f" $values.A.Value }} Tagen ab'
+          description: >-
+            Caddy haette laengst verlaengern muessen (30 Tage vorher). Pruefen:
+            journalctl -u caddy | grep -iE "error|obtain|ionos" auf dem Proxy bzw. dem VPS.

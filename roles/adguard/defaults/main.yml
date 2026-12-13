@@ -34,3 +34,11 @@ adguard_extra_names: {}
 # ---------------------------------------------------------------- Portal Etappe 3: Statistik
 # Datei fuer den node_exporter (Textfile-Collector); Abruf jede Minute per Timer
 adguard_metriken_datei: "{{ monitoring_textfile_dir | default('/var/lib/prometheus/node-exporter') }}/adguard.prom"
+
+# Zusaetzliche Umschreibungen mit vollem Namen (auch *.domain). Verwaltet werden nur
+# Eintraege unter diesen Domains - von Hand angelegte andere bleiben.
+# Standard: *.home.example.org -> interner Proxy (Gruppe intern_proxy)
+adguard_extra_rewrites: >-
+  {{ {'*.' ~ (intern_proxy_domain | default('home.example.org')):
+      hostvars[groups['intern_proxy'][0]].ansible_host}
+     if (groups['intern_proxy'] | default([])) | length > 0 else {} }}

@@ -22,6 +22,7 @@
     - hardening
     - firewall
     - monitoring_agent
+    - lxc_dns
 
 # ------------------------------------------------------------ Faehigkeiten
 - name: Spieleserver vorbereiten
@@ -151,3 +152,9 @@
   become: true
   tags: [siedler]
   roles: [siedler]
+
+- name: Interner Reverse-Proxy (https://<name>.home.example.org)
+  hosts: intern_proxy
+  become: true
+  tags: [proxy]
+  roles: [intern_proxy]

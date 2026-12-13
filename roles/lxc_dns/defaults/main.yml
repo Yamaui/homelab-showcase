@@ -1,0 +1,10 @@
+---
+# DNS fuer LXC-Container: AdGuard zuerst, Fritzbox als Ausweichloesung (nur wenn AdGuard
+# nicht antwortet - ein "gibt es nicht" von AdGuard gilt). Damit loesen die Container
+# <host>.home und *.home.example.org auf.
+lxc_dns_server: >-
+  {{ (groups['dns'] | default([]) | map('extract', hostvars, 'ansible_host') | list)
+     + ['192.168.1.1'] }}
+lxc_dns_search: "{{ adguard_local_domain | default('home') }}"
+# Proxmox-Node, ueber den pvesh laeuft (im Cluster egal welcher)
+lxc_dns_pve: "{{ groups['proxmox_nodes'][0] }}"

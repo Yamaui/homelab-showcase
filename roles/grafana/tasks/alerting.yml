@@ -1,0 +1,29 @@
+---
+# Warnungen per ntfy (Push aufs Handy). Ohne Thema im Vault: nichts einrichten.
+- name: Ordner fuer Warnungen
+  ansible.builtin.file:
+    path: /etc/grafana/provisioning/alerting
+    state: directory
+    owner: root
+    group: grafana
+    mode: "0750"
+
+- name: Kontaktpunkt ntfy + Benachrichtigungsregel (Thema ist geheim)
+  ansible.builtin.template:
+    src: alerting-ntfy.yaml.j2
+    dest: /etc/grafana/provisioning/alerting/ntfy.yaml
+    owner: root
+    group: grafana
+    mode: "0640"
+  no_log: true
+  notify: Grafana neu starten
+
+- name: Warnregeln
+  ansible.builtin.copy:
+    src: "alerting/{{ item }}"
+    dest: "/etc/grafana/provisioning/alerting/{{ item }}"
+    owner: root
+    group: grafana
+    mode: "0644"
+  loop: [zertifikate.yaml]
+  notify: Grafana neu starten

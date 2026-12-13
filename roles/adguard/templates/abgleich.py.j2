@@ -106,9 +106,32 @@ def namen_abgleichen(port):
             aenderung(f"Name {name} -> {ip}")
 
 
+def extra_abgleichen(port):
+    soll = SOLL.get("extra_rewrites") or {}
+    domains = {n.removeprefix("*.") for n in soll}
+    if not domains:
+        return
+
+    def verwaltet(name):
+        rein = name.removeprefix("*.")
+        return any(rein == d or rein.endswith("." + d) for d in domains)
+
+    ist = {r["domain"]: r["answer"] for r in aufruf(port, "rewrite/list") or [] if verwaltet(r["domain"])}
+    for name, ip in sorted(ist.items()):
+        if soll.get(name) != ip:
+            aufruf(port, "rewrite/delete", {"domain": name, "answer": ip})
+            if name not in soll:
+                aenderung(f"Umschreibung entfernt: {name}")
+    for name, ip in sorted(soll.items()):
+        if ist.get(name) != ip:
+            aufruf(port, "rewrite/add", {"domain": name, "answer": ip, "enabled": True})
+            aenderung(f"Umschreibung {name} -> {ip}")
+
+
 if __name__ == "__main__":
     einrichten()
     port = SOLL["web_port"]
     dns_abgleichen(port)
     filter_abgleichen(port)
     namen_abgleichen(port)
+    extra_abgleichen(port)

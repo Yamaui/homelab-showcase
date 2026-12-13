@@ -47,6 +47,19 @@ scrape_configs:
       - { source_labels: [__param_target], target_label: instance }
       - { target_label: __address__, replacement: "127.0.0.1:{{ prometheus_blackbox_port }}" }
 
+{% if prometheus_blackbox_intern | length > 0 %}
+  # Intern: Heimnetz-Namen ueber den internen Proxy (Zertifikat + Dienst dahinter)
+  - job_name: blackbox_intern
+    metrics_path: /probe
+    params: { module: [https_2xx] }
+    static_configs:
+      - targets: {{ prometheus_blackbox_intern | to_json }}
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "127.0.0.1:{{ prometheus_blackbox_port }}" }
+{% endif %}
+
   # DNS: AdGuard muss antworten
   - job_name: blackbox_dns
     metrics_path: /probe
