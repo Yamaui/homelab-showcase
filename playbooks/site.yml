@@ -153,6 +153,12 @@
   tags: [siedler]
   roles: [siedler]
 
+- name: Elementar (Auto-Battler)
+  hosts: elementar_server
+  become: true
+  tags: [elementar]
+  roles: [elementar]
+
 - name: Interner Reverse-Proxy (https://<name>.home.example.org)
   hosts: intern_proxy
   become: true

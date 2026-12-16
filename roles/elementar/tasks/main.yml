@@ -1,0 +1,106 @@
+---
+- name: Pakete installieren
+  ansible.builtin.apt:
+    name: [python3, python3-venv, python3-pip, git]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Systembenutzer anlegen
+  ansible.builtin.user:
+    name: "{{ elementar_user }}"
+    system: true
+    home: "{{ elementar_home }}"
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Verzeichnisse anlegen
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ elementar_dir }}", owner: root, mode: "0755" }
+    - { path: "{{ elementar_home }}", owner: "{{ elementar_user }}", mode: "0750" }
+    - { path: "{{ elementar_conf_dir }}", owner: root, mode: "0755" }
+
+- name: Deploy-Key für Gitea hinterlegen (nur root lesbar)
+  ansible.builtin.copy:
+    src: "{{ elementar_deploy_key_src }}"
+    dest: "{{ elementar_deploy_key }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Code aus Gitea holen
+  ansible.builtin.git:
+    repo: "{{ elementar_git_repo }}"
+    dest: "{{ elementar_dir }}"
+    version: "{{ elementar_git_version }}"
+    key_file: "{{ elementar_deploy_key }}"
+    accept_newhostkey: true   # Gitea-Hostkey beim ersten Mal übernehmen
+    force: true               # lokale Änderungen im Checkout werden verworfen
+  register: elementar_code
+  notify: Elementar neu starten
+
+- name: HS-Testdaten vom Controller kopieren (nicht im Git)
+  ansible.builtin.copy:
+    src: "{{ elementar_testdata_src }}"
+    dest: "{{ elementar_dir }}/data/testdata_hs/"
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+  when: elementar_card_source == "testdata_hs"
+  notify: Elementar neu starten
+
+- name: Prüfen, ob das Virtualenv schon da ist
+  ansible.builtin.stat:
+    path: "{{ elementar_dir }}/.venv/bin/python"
+  register: elementar_venv
+
+- name: Virtualenv und Paket installieren (editable, damit web/ und data/ gefunden werden)
+  ansible.builtin.pip:
+    name: "{{ elementar_dir }}"
+    editable: true
+    virtualenv: "{{ elementar_dir }}/.venv"
+    virtualenv_command: python3 -m venv
+  when: elementar_code.changed or not elementar_venv.stat.exists
+  notify: Elementar neu starten
+
+- name: Konfiguration schreiben
+  ansible.builtin.template:
+    src: elementar.env.j2
+    dest: "{{ elementar_conf_dir }}/elementar.env"
+    owner: root
+    group: "{{ elementar_user }}"
+    mode: "0640"
+  notify: Elementar neu starten
+
+- name: Systemd-Unit schreiben
+  ansible.builtin.template:
+    src: elementar.service.j2
+    dest: /etc/systemd/system/elementar.service
+    mode: "0644"
+  notify: Elementar neu starten
+
+- name: Dienst aktivieren und starten
+  ansible.builtin.systemd_service:
+    name: elementar
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Handler jetzt ausführen (Neustart vor dem Health-Check)
+  ansible.builtin.meta: flush_handlers
+
+- name: Health-Check
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ elementar_port }}/api/health"
+    return_content: true
+  register: elementar_health
+  until: elementar_health.status == 200
+  retries: 15
+  delay: 2

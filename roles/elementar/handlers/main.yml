@@ -1,0 +1,6 @@
+---
+- name: Elementar neu starten
+  ansible.builtin.systemd_service:
+    name: elementar
+    state: restarted
+    daemon_reload: true

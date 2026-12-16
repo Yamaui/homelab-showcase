@@ -33,6 +33,9 @@ firewall_group_rules:
     - { port: 27015, proto: udp, source: "{{ home_network }}", comment: "GMod (Heimnetz)" }
     - { port: 27015, proto: udp, source: "100.64.0.0/10", comment: "GMod (Tailnet/VPS)" }
     # RCON (TCP 27015) erst, wenn das Game-Panel steht - per firewall_allow in host_vars
+  elementar_server:
+    - { port: 8000, proto: tcp, source: "{{ home_network }}", comment: "elementar (Heimnetz)" }
+    - { port: 8000, proto: tcp, source: "100.64.0.0/10", comment: "elementar (Tailnet/VPS)" }
 
 # Zusaetzliche Freigaben pro Maschine (in host_vars festlegen), z. B.:
 # firewall_allow:
