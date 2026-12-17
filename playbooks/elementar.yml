@@ -1,0 +1,9 @@
+---
+# ansible-playbook playbooks/elementar.yml
+# Voraussetzung: LXC 177 läuft, SSH-Key des Controllers ist hinterlegt,
+# Tailscale-Rolle mit tag:web ist ausgerollt (wie bei grafana).
+- name: Elementar-Server
+  hosts: elementar
+  become: true
+  roles:
+    - elementar
