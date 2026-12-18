@@ -12,6 +12,8 @@ abgesichertem Zugang aus dem Internet und einer nächtlichen Prüfung, ob die Ma
 
 ## Architektur
 
+Alle Maschinen je Node mit Typ, ID und Fähigkeiten: [docs/infrastruktur.md](docs/infrastruktur.md)
+
 ```mermaid
 flowchart LR
     Internet((Internet)) --> VPS
