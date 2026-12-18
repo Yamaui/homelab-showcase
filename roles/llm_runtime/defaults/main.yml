@@ -1,0 +1,55 @@
+---
+# Rolle llm_runtime_runtime – laeuft in jedem LXC der Gruppe llm_labor.
+# Baut llama.cpp fuer das eingestellte Backend. Jeder Stand bekommt einen eigenen
+# Ordner, alte Staende bleiben fuer Vergleiche erhalten.
+
+# ------------------------------------------------------------------ Backend
+llm_runtime_backend: vulkan                 # vulkan | rocm | fork
+
+# Stand von llama.cpp: ein Release-Tag (z. B. b7xxx) oder ein Commit.
+# Absichtlich ohne Standard: ein Update ist immer eine bewusste Aenderung in host_vars.
+llm_runtime_build_ref: ""
+llm_runtime_repo: https://github.com/ggml-org/llama.cpp.git
+
+# Nur fuer backend: fork
+llm_runtime_fork_repo: ""
+llm_runtime_fork_cmake_args: []
+
+# Wie viele Builds je Container behalten werden (der aktive zaehlt mit)
+llm_runtime_builds_behalten: 3
+
+# Neuen Build sofort als "aktuell" setzen (sonst nur bauen, z. B. zum Vergleichen)
+llm_runtime_build_aktivieren: true
+
+llm_runtime_basis: /opt/llama.cpp
+
+# ------------------------------------------------------------------ ROCm (nur backend rocm/fork)
+# ROCm-Pakete von AMD gibt es offiziell nur fuer Ubuntu/RHEL. Fuer Debian 13 nutzen wir
+# ein fertiges ROCm-Archiv fuer gfx1151 (z. B. aus AMDs TheRock-Builds).
+# URL beim Aufbau festlegen, siehe docs/llm-labor.md.
+llm_runtime_rocm_tarball_url: ""
+llm_runtime_rocm_gpu_target: gfx1151
+llm_runtime_rocm_cmake_args:
+  - -DGGML_HIP_ROCWMMA_FATTN=ON
+
+# ------------------------------------------------------------------ Dienst (nur llm-dienst)
+llm_runtime_server: false
+llm_runtime_server_modell: ""               # relativ zu /modelle, z. B. qwen4-35b-a3b/gguf/UD-Q6_K_XL/<datei>.gguf
+llm_runtime_server_port: 8080
+llm_runtime_server_kontext: 131072
+llm_runtime_server_args:
+  - --jinja
+  - --flash-attn
+  - "on"
+  - --no-mmap
+  - --temp
+  - "1.0"
+  - --top-p
+  - "0.95"
+  - --top-k
+  - "20"
+  - --min-p
+  - "0.0"
+
+# Wo laeuft der Dauerdienst? labor-messen warnt, wenn er waehrend einer Messung Speicher belegt.
+llm_runtime_dienst_url: "http://{{ (hostvars['llm-dienst'] | default({})).ansible_host | default('llm-dienst') }}:{{ llm_runtime_server_port }}"

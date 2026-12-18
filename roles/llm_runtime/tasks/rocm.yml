@@ -1,0 +1,37 @@
+---
+- name: ROCm-Quelle ist gesetzt
+  ansible.builtin.assert:
+    that: llm_runtime_rocm_tarball_url | length > 0
+    fail_msg: "llm_runtime_rocm_tarball_url fehlt - siehe docs/llm-labor.md, Abschnitt ROCm."
+    quiet: true
+
+- name: ROCm-Ordner fuer diese Version
+  ansible.builtin.set_fact:
+    llm_runtime_rocm_dir: "/opt/rocm-{{ llm_runtime_rocm_tarball_url | basename | regex_replace('\\.tar\\..*$', '') }}"
+
+- name: ROCm-Ordner anlegen
+  ansible.builtin.file:
+    path: "{{ llm_runtime_rocm_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: ROCm-Archiv entpacken (einmalig je Version)
+  ansible.builtin.unarchive:
+    src: "{{ llm_runtime_rocm_tarball_url }}"
+    dest: "{{ llm_runtime_rocm_dir }}"
+    remote_src: true
+    creates: "{{ llm_runtime_rocm_dir }}/bin/hipconfig"
+
+- name: /opt/rocm zeigt auf diese Version
+  ansible.builtin.file:
+    src: "{{ llm_runtime_rocm_dir }}"
+    dest: /opt/rocm
+    state: link
+    force: true
+
+- name: ROCm-Bibliotheken bekannt machen
+  ansible.builtin.copy:
+    dest: /etc/ld.so.conf.d/rocm.conf
+    content: "/opt/rocm/lib\n/opt/rocm/lib64\n"
+    mode: "0644"
+  notify: Bibliothekscache neu laden

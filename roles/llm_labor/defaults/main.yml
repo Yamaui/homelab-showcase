@@ -1,0 +1,45 @@
+---
+# Rolle llm_labor – laeuft auf dem Proxmox-Node mit der iGPU (pve03, Bosgame M5).
+# Legt die gemeinsame Ablage an, setzt den GPU-Speicher (GTT) und traegt
+# Mounts und GPU-Geraete in alle LXCs der Gruppe llm_labor ein.
+
+# ------------------------------------------------------------------ Ablage (ZFS)
+# Eltern-Dataset auf pve03 – nach der Installation mit `zfs list` pruefen.
+llm_labor_zfs_parent: rpool/data
+llm_labor_root: /srv/llm
+
+llm_labor_datasets:
+  - name: modelle            # GGUF/safetensors, in die LXCs nur lesend
+    recordsize: 1M
+  - name: ergebnisse         # JSON je Messung, in die LXCs schreibbar
+    recordsize: 128K
+  - name: anweisungen        # Bausteine + Profile, in die LXCs nur lesend
+    recordsize: 128K
+
+# root eines unprivilegierten LXC = UID/GID 100000 auf dem Host
+llm_labor_lxc_root_uid: 100000
+
+# ------------------------------------------------------------------ GPU-Speicher (GTT)
+# Seiten a 4 KiB: 27648000 * 4 KiB = ca. 105 GiB, die die iGPU nutzen darf.
+# Wirkt erst nach einem Neustart des Nodes (initramfs wird neu gebaut).
+llm_labor_ttm_pages: 27648000
+
+# ------------------------------------------------------------------ Anweisungen
+# Quelle im Repo; wird 1:1 nach {{ llm_labor_root }}/anweisungen gespiegelt.
+llm_labor_anweisungen_quelle: "{{ inventory_dir }}/../files/llm-anweisungen/"
+
+# ------------------------------------------------------------------ Container
+# Welche Gaeste versorgt werden: alle Hosts der Gruppe llm_labor.
+# Je Gast in host_vars: proxmox_vmid (wie bei allen LXCs) und llm_labor_backend.
+llm_labor_gruppe: llm_labor
+
+# GPU-Geraete je Backend. mode=0666, damit keine GID im Container passen muss.
+llm_labor_geraete:
+  vulkan:
+    - /dev/dri/renderD128
+  rocm:
+    - /dev/dri/renderD128
+    - /dev/kfd
+  fork:
+    - /dev/dri/renderD128
+    - /dev/kfd

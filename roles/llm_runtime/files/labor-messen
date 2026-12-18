@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Tempo-Messung im LLM-Labor: immer dieselben Werte, Ergebnis als JSON nach /ergebnisse.
+
+Aufruf:
+    labor-messen <modell>                  # Pfad relativ zu /modelle
+    labor-messen qwen4-35b-a3b/gguf/UD-Q6_K_XL --notiz "erster Test"
+
+Optionen siehe: labor-messen --help
+"""
+
+import argparse
+import configparser
+import datetime
+import glob
+import json
+import os
+import platform
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+KONF = "/etc/llm-labor.conf"
+
+
+def lies_konf() -> configparser.SectionProxy:
+    k = configparser.ConfigParser()
+    k.read_dict({"labor": {
+        "container": socket.gethostname(), "backend": "unbekannt", "basis": "/opt/llama.cpp",
+        "modelle": "/modelle", "ergebnisse": "/ergebnisse", "dienst_url": "", "ist_dienst": "false",
+    }})
+    k.read(os.environ.get("LLM_LABOR_KONF", KONF))
+    return k["labor"]
+
+
+def finde_gguf(pfad: Path) -> Path:
+    """Ordner -> erste GGUF-Datei (bei geteilten Dateien Teil 1)."""
+    if pfad.is_file():
+        return pfad
+    dateien = sorted(pfad.glob("*.gguf"))
+    if not dateien:
+        sys.exit(f"Keine .gguf-Datei in {pfad}")
+    teil1 = [d for d in dateien if "-00001-of-" in d.name]
+    return teil1[0] if teil1 else dateien[0]
+
+
+def modell_teile(pfad: Path, modelle: Path) -> dict:
+    """/modelle/<modell>/<format>/<quant>/datei -> Teile fuer Dateiname und JSON."""
+    try:
+        rel = pfad.relative_to(modelle).parts
+    except ValueError:
+        rel = ()
+    if len(rel) >= 4:
+        return {"modell": rel[0], "format": rel[1], "quant": rel[2]}
+    return {"modell": pfad.stem, "format": pfad.suffix.lstrip("."), "quant": "unbekannt"}
+
+
+def dienst_aktiv(url: str) -> bool:
+    if not url:
+        return False
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/health", timeout=2) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+class Temperatur(threading.Thread):
+    """Liest alle 2 s die GPU-Temperatur (amdgpu hwmon) und merkt sich das Maximum."""
+
+    def __init__(self) -> None:
+        super().__init__(daemon=True)
+        self.dateien = [f for f in glob.glob("/sys/class/hwmon/hwmon*/temp1_input")
+                        if Path(f).with_name("name").exists()
+                        and Path(f).with_name("name").read_text().strip() == "amdgpu"]
+        self.maximum: float | None = None
+        self.stop = threading.Event()
+
+    def run(self) -> None:
+        while not self.stop.is_set():
+            for f in self.dateien:
+                try:
+                    t = int(Path(f).read_text()) / 1000
+                    self.maximum = t if self.maximum is None else max(self.maximum, t)
+                except (OSError, ValueError):
+                    pass
+            self.stop.wait(2)
+
+
+def testname(e: dict) -> str:
+    if e.get("n_prompt", 0) > 0 and e.get("n_gen", 0) == 0:
+        return f"pp{e['n_prompt']}"
+    if e.get("n_gen", 0) > 0 and e.get("n_prompt", 0) == 0:
+        return f"tg{e['n_gen']}"
+    return f"pp{e.get('n_prompt', 0)}+tg{e.get('n_gen', 0)}"
+
+
+def main() -> int:
+    k = lies_konf()
+    p = argparse.ArgumentParser(description="Tempo-Messung mit llama-bench")
+    p.add_argument("modell", help="Pfad relativ zu /modelle (Ordner oder .gguf)")
+    p.add_argument("-p", default="512,8192,32768", help="Prompt-Laengen (Standard: %(default)s)")
+    p.add_argument("-n", default="128", help="erzeugte Tokens (Standard: %(default)s)")
+    p.add_argument("-r", default="3", help="Wiederholungen (Standard: %(default)s)")
+    p.add_argument("--notiz", default="", help="freie Bemerkung, z. B. 'MTP an'")
+    p.add_argument("--zusatz", default="", help="weitere llama-bench-Argumente in Anfuehrungszeichen")
+    p.add_argument("--trotzdem", action="store_true", help="auch messen, wenn llm-dienst laeuft")
+    p.add_argument("--bench", default="llama-bench", help=argparse.SUPPRESS)
+    a = p.parse_args()
+
+    modelle = Path(k["modelle"])
+    pfad = Path(a.modell)
+    if not pfad.is_absolute():
+        pfad = modelle / pfad
+    if not pfad.exists():
+        sys.exit(f"Nicht gefunden: {pfad}")
+    datei = finde_gguf(pfad)
+    teile = modell_teile(datei, modelle)
+
+    if k.getboolean("ist_dienst", False):
+        url, hilfe = k.get("server_url", ""), "systemctl stop llama-server"
+    else:
+        url, hilfe = k.get("dienst_url", ""), "auf pve03: pct stop <ID von llm-dienst>"
+    if not a.trotzdem and dienst_aktiv(url):
+        sys.exit("llama-server laeuft und belegt GPU-Speicher - die Messung waere verfaelscht.\n"
+                 f"Vorher stoppen ({hilfe}) oder mit --trotzdem messen.")
+
+    befehl = [a.bench, "-m", str(datei), "-fa", "1", "-b", "2048", "-ub", "2048", "-mmp", "0",
+              "-p", a.p, "-n", a.n, "-r", a.r, "-o", "json"] + a.zusatz.split()
+    print("Starte:", " ".join(befehl), file=sys.stderr)
+
+    temp = Temperatur()
+    temp.start()
+    start = time.time()
+    lauf = subprocess.run(befehl, capture_output=True, text=True)
+    temp.stop.set()
+    if lauf.returncode != 0:
+        sys.stderr.write(lauf.stderr[-3000:])
+        sys.exit(f"llama-bench ist mit Code {lauf.returncode} abgebrochen.")
+    roh = json.loads(lauf.stdout)
+
+    build = {}
+    info = Path(k["basis"]) / "aktuell" / "BUILD_INFO.json"
+    if info.exists():
+        build = json.loads(info.read_text())
+    commit_datei = datei.parent / ".commit"
+
+    jetzt = datetime.datetime.now().astimezone()
+    ergebnis = {
+        "zeitpunkt": jetzt.isoformat(timespec="seconds"),
+        "dauer_s": round(time.time() - start),
+        "container": k["container"],
+        "backend": k["backend"],
+        "build": build.get("commit", "")[:10],
+        "build_ref": build.get("ref", ""),
+        "kernel": platform.release(),
+        **teile,
+        "datei": str(datei),
+        "modell_commit": commit_datei.read_text().strip()[:12] if commit_datei.exists() else "",
+        "temperatur_max": temp.maximum,
+        "notiz": a.notiz,
+        "messungen": [
+            {"test": testname(e), "tokens_s": round(e.get("avg_ts", 0), 2),
+             "streuung": round(e.get("stddev_ts", 0), 2)}
+            for e in roh
+        ],
+        "roh": roh,
+    }
+
+    # Nie ueberschreiben: Sekunden im Namen, bei Gleichstand Zaehler anhaengen
+    basis = f"{jetzt:%Y-%m-%d_%H%M%S}_{k['container']}_{teile['modell']}_{teile['quant']}"
+    text = json.dumps(ergebnis, indent=2, ensure_ascii=False) + "\n"
+    for nr in range(100):
+        ziel = Path(k["ergebnisse"]) / (basis + (f"_{nr}" if nr else "") + ".json")
+        try:
+            with ziel.open("x") as f:
+                f.write(text)
+            break
+        except FileExistsError:
+            continue
+
+    print(f"\n{teile['modell']} {teile['quant']} | {k['backend']} | Build {ergebnis['build'] or '?'}")
+    for m in ergebnis["messungen"]:
+        print(f"  {m['test']:>10}  {m['tokens_s']:>9.1f} t/s  (+/- {m['streuung']})")
+    if temp.maximum is not None:
+        print(f"  Temperatur max: {temp.maximum:.0f} °C")
+    print(f"Gespeichert: {ziel}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

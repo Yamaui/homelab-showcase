@@ -1,0 +1,35 @@
+# Modellablage
+
+Verwaltet von Ansible (Rolle llm_labor). In jedem LXC nur lesend unter `/modelle`.
+
+## Aufbau
+
+```
+/modelle/<modell>/<format>/<quantisierung>/<dateien>     -> Links, hier zeigen alle Programme hin
+/modelle/<modell>/<format>/.hf/<quantisierung>/          -> echte Dateien im Aufbau des HF-Repos
+/modelle/<modell>/QUELLE.md                              -> wann was geladen wurde
+```
+
+| Ebene | Beispiel | Regel |
+|---|---|---|
+| Modell | `qwen4-35b-a3b` | klein, Bindestriche, ohne Anbieter |
+| Format | `gguf`, `safetensors` | gguf = llama.cpp, safetensors = vLLM |
+| Quantisierung | `UD-Q6_K_XL`, `Q8_0`, `fp8` | genau wie im Hugging-Face-Repo |
+
+## Herunterladen (nur auf dem Host {{ inventory_hostname }})
+
+```bash
+modell-laden <hf-repo> <modell> <format> <quantisierung>
+# Beispiel:
+modell-laden unsloth/Qwen4-35B-A3B-GGUF qwen4-35b-a3b gguf UD-Q6_K_XL
+```
+
+Erneut aufrufen = nur geaenderte Dateien werden nachgeladen. Der Stand (Commit) landet in `QUELLE.md`.
+
+## Aufraeumen
+
+Je Modell hoechstens zwei bis drei Quantisierungen behalten. Zum Loeschen beide Ordner entfernen:
+
+```bash
+rm -r /srv/llm/modelle/<modell>/<format>/<quant> /srv/llm/modelle/<modell>/<format>/.hf/<quant>
+```

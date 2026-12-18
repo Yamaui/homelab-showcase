@@ -1,0 +1,87 @@
+#!/opt/llm-hf/bin/python
+"""Laedt eine Quantisierung eines Modells von Hugging Face in die Modellablage.
+
+Aufruf (auf dem Host, als root):
+    modell-laden <hf-repo> <modell> <format> <quantisierung> [--muster MUSTER]
+
+Beispiel:
+    modell-laden unsloth/Qwen4-35B-A3B-GGUF qwen4-35b-a3b gguf UD-Q6_K_XL
+
+Erneut aufrufen = nur fehlende oder geaenderte Dateien werden geladen.
+Der Stand des Hugging-Face-Repos (Commit) wird in QUELLE.md festgehalten.
+"""
+
+import argparse
+import datetime
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+
+from huggingface_hub import HfApi, snapshot_download
+
+ABLAGE = Path(os.environ.get("LLM_MODELLE", "/srv/llm/modelle"))
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="Modell in die Ablage laden")
+    p.add_argument("repo", help="Hugging-Face-Repo, z. B. unsloth/Qwen4-35B-A3B-GGUF")
+    p.add_argument("modell", help="Ordnername, z. B. qwen4-35b-a3b")
+    p.add_argument("format", choices=["gguf", "safetensors"])
+    p.add_argument("quant", help="Quantisierung genau wie im Repo, z. B. UD-Q6_K_XL")
+    p.add_argument("--muster", action="append",
+                   help="eigenes Dateimuster statt der Standardmuster (mehrfach moeglich)")
+    a = p.parse_args()
+
+    for wert in (a.modell, a.quant):
+        if not NAME.match(wert):
+            sys.exit(f"Ungueltiger Name: {wert!r} (nur Buchstaben, Ziffern, . _ -)")
+
+    ziel = ABLAGE / a.modell / a.format / a.quant
+    # Download in einen versteckten Ordner mit dem Aufbau des HF-Repos. Nur so erkennt
+    # huggingface_hub bei einem erneuten Aufruf, welche Dateien schon da sind.
+    lager = ABLAGE / a.modell / a.format / ".hf" / a.quant
+    lager.mkdir(parents=True, exist_ok=True)
+
+    # Unsloth & Co.: grosse Modelle liegen im Unterordner <quant>/,
+    # kleine als Einzeldatei <Name>-<quant>.gguf
+    muster = a.muster or [f"{a.quant}/*", f"*-{a.quant}.gguf", f"*-{a.quant}-*.gguf"]
+    if a.format == "safetensors" and not a.muster:
+        muster = ["*.safetensors", "*.json", "*.txt", "*.model", "*.jinja", "*.py"]
+
+    info = HfApi().model_info(a.repo)
+    print(f"Lade {a.repo} @ {info.sha[:12]} -> {ziel}")
+    snapshot_download(repo_id=a.repo, revision=info.sha, allow_patterns=muster, local_dir=lager)
+
+    dateien = sorted(f for f in lager.rglob("*")
+                     if f.is_file() and not any(t.startswith(".") for t in f.relative_to(lager).parts))
+    if not dateien:
+        shutil.rmtree(lager, ignore_errors=True)
+        sys.exit("Keine Datei passt zum Muster - Quantisierungsname im Repo pruefen.")
+
+    # Im Zielordner flach als relative Links: /modelle/<modell>/<format>/<quant>/<datei>
+    ziel.mkdir(parents=True, exist_ok=True)
+    for alt in ziel.iterdir():
+        if alt.is_symlink():
+            alt.unlink()
+    for f in dateien:
+        (ziel / f.name).symlink_to(os.path.relpath(f, ziel))
+    gb = sum(f.stat().st_size for f in dateien) / 1e9
+
+    quelle = ABLAGE / a.modell / "QUELLE.md"
+    if not quelle.exists():
+        quelle.write_text(f"# {a.modell}\n\n| Datum | Format | Quant | Repo | Commit | GB |\n"
+                          "|---|---|---|---|---|---|\n")
+    with quelle.open("a") as f:
+        f.write(f"| {datetime.date.today()} | {a.format} | {a.quant} | {a.repo} "
+                f"| {info.sha[:12]} | {gb:.1f} |\n")
+
+    (ziel / ".commit").write_text(info.sha + "\n")
+    print(f"Fertig: {len(dateien)} Dateien, {gb:.1f} GB")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

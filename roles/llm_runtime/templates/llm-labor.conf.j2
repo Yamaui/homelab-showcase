@@ -1,0 +1,11 @@
+# Verwaltet von Ansible (Rolle llm_runtime_runtime) - gelesen von labor-messen und ki-lauf
+[labor]
+container = {{ inventory_hostname }}
+backend = {{ llm_runtime_backend }}
+basis = {{ llm_runtime_basis }}
+modelle = /modelle
+ergebnisse = /ergebnisse
+anweisungen = /anweisungen
+dienst_url = {{ llm_runtime_dienst_url }}
+server_url = http://127.0.0.1:{{ llm_runtime_server_port }}
+ist_dienst = {{ llm_runtime_server | bool | lower }}

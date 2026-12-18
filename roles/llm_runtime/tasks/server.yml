@@ -1,0 +1,22 @@
+---
+- name: Modell fuer den Dienst ist gesetzt
+  ansible.builtin.assert:
+    that: llm_runtime_server_modell | length > 0
+    fail_msg: "llm_runtime_server_modell fehlt (Pfad relativ zu /modelle)."
+    quiet: true
+
+- name: Dienst llama-server
+  ansible.builtin.template:
+    src: llama-server.service.j2
+    dest: /etc/systemd/system/llama-server.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: [Systemd neu laden, Dienst llama-server neu starten]
+
+- name: Dienst aktivieren
+  ansible.builtin.systemd:
+    name: llama-server
+    enabled: true
+    state: started
+  when: not ansible_check_mode

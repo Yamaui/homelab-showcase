@@ -1,0 +1,17 @@
+---
+- name: Bibliothekscache neu laden
+  ansible.builtin.command:
+    cmd: ldconfig
+  changed_when: true
+
+- name: Systemd neu laden
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Dienst llama-server neu starten
+  ansible.builtin.systemd:
+    name: llama-server
+    state: restarted
+  when:
+    - llm_runtime_server | bool
+    - not ansible_check_mode

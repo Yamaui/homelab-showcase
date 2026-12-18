@@ -1,0 +1,106 @@
+---
+# Jeder Stand wird in einen eigenen Ordner gebaut:
+#   /opt/llama.cpp/builds/<commit>-<backend>/bin/llama-server
+#   /opt/llama.cpp/aktuell -> der aktive Build
+# Ein neuer llm_runtime_build_ref in host_vars = neuer Ordner, die alten bleiben.
+
+- name: Ordner anlegen
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ llm_runtime_basis }}"
+    - "{{ llm_runtime_basis }}/builds"
+
+- name: Quellcode holen
+  ansible.builtin.git:
+    repo: "{{ llm_runtime_fork_repo if llm_runtime_backend == 'fork' else llm_runtime_repo }}"
+    dest: "{{ llm_runtime_basis }}/src"
+    version: "{{ llm_runtime_build_ref }}"
+    force: true
+    depth: 1
+  register: llm_runtime_git
+
+- name: Ziel des Builds
+  ansible.builtin.set_fact:
+    llm_runtime_build_dir: "{{ llm_runtime_basis }}/builds/{{ llm_runtime_git.after[:10] }}-{{ llm_runtime_backend }}"
+    llm_runtime_cmake_args: >-
+      {{ ['-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_SHARED_LIBS=OFF', '-DLLAMA_CURL=ON']
+         + (['-DGGML_VULKAN=ON'] if llm_runtime_backend == 'vulkan' else [])
+         + (['-DGGML_HIP=ON', '-DGPU_TARGETS=' ~ llm_runtime_rocm_gpu_target] + llm_runtime_rocm_cmake_args
+            if llm_runtime_backend in ['rocm', 'fork'] else [])
+         + (llm_runtime_fork_cmake_args if llm_runtime_backend == 'fork' else []) }}
+
+- name: Gibt es diesen Build schon?
+  ansible.builtin.stat:
+    path: "{{ llm_runtime_build_dir }}/bin/llama-server"
+  register: llm_runtime_build_da
+
+- name: Build konfigurieren
+  ansible.builtin.command:
+    argv: "{{ ['cmake', '-S', llm_runtime_basis ~ '/src', '-B', llm_runtime_build_dir] + llm_runtime_cmake_args }}"
+  environment:
+    PATH: "/opt/rocm/bin:/opt/rocm/llvm/bin:{{ ansible_env.PATH }}"
+    HIPCXX: "{{ '/opt/rocm/llvm/bin/clang' if llm_runtime_backend in ['rocm', 'fork'] else '' }}"
+    HIP_PATH: "{{ '/opt/rocm' if llm_runtime_backend in ['rocm', 'fork'] else '' }}"
+  changed_when: true
+  when: not llm_runtime_build_da.stat.exists
+
+# Dauert je nach Backend 5-20 Minuten
+- name: Bauen
+  ansible.builtin.command:
+    argv: ["cmake", "--build", "{{ llm_runtime_build_dir }}", "--config", "Release", "-j", "{{ ansible_processor_nproc }}"]
+  environment:
+    PATH: "/opt/rocm/bin:/opt/rocm/llvm/bin:{{ ansible_env.PATH }}"
+  async: 3600
+  poll: 30
+  changed_when: true
+  when: not llm_runtime_build_da.stat.exists
+
+- name: Build beschreiben (BUILD_INFO.json)
+  ansible.builtin.copy:
+    dest: "{{ llm_runtime_build_dir }}/BUILD_INFO.json"
+    content: "{{ info | to_nice_json }}\n"
+    mode: "0644"
+  vars:
+    info:
+      commit: "{{ llm_runtime_git.after }}"
+      ref: "{{ llm_runtime_build_ref }}"
+      repo: "{{ llm_runtime_fork_repo if llm_runtime_backend == 'fork' else llm_runtime_repo }}"
+      backend: "{{ llm_runtime_backend }}"
+      cmake_args: "{{ llm_runtime_cmake_args }}"
+  when: not ansible_check_mode
+
+- name: Build als aktuell setzen
+  ansible.builtin.file:
+    src: "{{ llm_runtime_build_dir }}"
+    dest: "{{ llm_runtime_basis }}/aktuell"
+    state: link
+    force: true
+  when: llm_runtime_build_aktivieren | bool
+  notify: Dienst llama-server neu starten
+
+- name: Programme in den Pfad
+  ansible.builtin.file:
+    src: "{{ llm_runtime_basis }}/aktuell/bin/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+    force: true
+    follow: false
+  loop: [llama-server, llama-bench, llama-cli]
+
+# ------------------------------------------------------------------ Aufraeumen
+- name: Vorhandene Builds
+  ansible.builtin.find:
+    paths: "{{ llm_runtime_basis }}/builds"
+    file_type: directory
+  register: llm_runtime_builds
+
+- name: Alte Builds entfernen (der aktive bleibt immer)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ (llm_runtime_builds.files | sort(attribute='mtime', reverse=true) | map(attribute='path') | list)[llm_runtime_builds_behalten:]
+       | reject('eq', llm_runtime_build_dir) | list }}

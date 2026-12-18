@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Schickt eine Aufgabe mit einem Anweisungsprofil an ein lokales Modell.
+
+Aufruf:
+    ki-lauf --liste                                   # Profile anzeigen
+    ki-lauf --profil bewerbung entwurf.md             # Datei als Aufgabe
+    echo "Fasse zusammen: ..." | ki-lauf --profil texte-de
+    ki-lauf --profil coding --zeigen                  # nur den Systemprompt anzeigen
+    ki-lauf --profil coding --kontextdatei QWEN.md    # fuer Qwen Code ins Projekt schreiben
+
+Profile:   /anweisungen/profile/<name>.yml
+Bausteine: /anweisungen/bausteine/<name>.md
+"""
+
+import argparse
+import configparser
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import yaml
+
+KONF = "/etc/llm-labor.conf"
+
+
+def lies_konf() -> configparser.SectionProxy:
+    k = configparser.ConfigParser()
+    k.read_dict({"labor": {"anweisungen": "/anweisungen", "dienst_url": "http://llm-dienst:8080"}})
+    k.read(os.environ.get("LLM_LABOR_KONF", KONF))
+    return k["labor"]
+
+
+def ohne_kopf(text: str) -> str:
+    """YAML-Kopf (--- ... ---) am Anfang eines Bausteins entfernen."""
+    if text.startswith("---\n"):
+        ende = text.find("\n---", 4)
+        if ende != -1:
+            return text[ende + 4:].lstrip("\n")
+    return text
+
+
+def lade_profil(wurzel: Path, name: str) -> tuple[dict, str]:
+    datei = wurzel / "profile" / f"{name}.yml"
+    if not datei.exists():
+        sys.exit(f"Profil '{name}' gibt es nicht. Vorhanden: {', '.join(profile(wurzel)) or '-'}")
+    profil = yaml.safe_load(datei.read_text()) or {}
+    teile = []
+    for b in profil.get("bausteine", []):
+        bd = wurzel / "bausteine" / f"{b}.md"
+        if not bd.exists():
+            sys.exit(f"Profil '{name}': Baustein '{b}' fehlt ({bd})")
+        teile.append(ohne_kopf(bd.read_text()).strip())
+    if not teile:
+        sys.exit(f"Profil '{name}' enthaelt keine Bausteine.")
+    return profil, "\n\n".join(teile) + "\n"
+
+
+def profile(wurzel: Path) -> list[str]:
+    return sorted(p.stem for p in (wurzel / "profile").glob("*.yml"))
+
+
+def stand(wurzel: Path) -> str:
+    v = wurzel / ".version"
+    return v.read_text().strip() if v.exists() else "unbekannt"
+
+
+def main() -> int:
+    k = lies_konf()
+    wurzel = Path(k["anweisungen"])
+    p = argparse.ArgumentParser(description="Aufgabe mit Anweisungsprofil an ein lokales Modell")
+    p.add_argument("eingabe", nargs="?", help="Datei mit der Aufgabe (sonst stdin)")
+    p.add_argument("--profil", help="Name des Profils")
+    p.add_argument("--liste", action="store_true", help="Profile anzeigen")
+    p.add_argument("--zeigen", action="store_true", help="nur den Systemprompt ausgeben")
+    p.add_argument("--kontextdatei", help="Systemprompt in diese Datei schreiben (z. B. QWEN.md)")
+    p.add_argument("--url", default=k["dienst_url"], help="Server (Standard: %(default)s)")
+    p.add_argument("--json", action="store_true", help="komplette Antwort als JSON ausgeben")
+    a = p.parse_args()
+
+    if a.liste:
+        for n in profile(wurzel):
+            prof = yaml.safe_load((wurzel / "profile" / f"{n}.yml").read_text()) or {}
+            print(f"{n:<16} {prof.get('beschreibung', '')}")
+        print(f"\nStand der Anweisungen: {stand(wurzel)}")
+        return 0
+    if not a.profil:
+        p.error("--profil fehlt (Profile anzeigen: --liste)")
+
+    profil, system = lade_profil(wurzel, a.profil)
+
+    if a.zeigen:
+        print(system, end="")
+        return 0
+    if a.kontextdatei:
+        kopf = f"<!-- Profil {a.profil}, Anweisungen Stand {stand(wurzel)} - erzeugt von ki-lauf -->\n\n"
+        Path(a.kontextdatei).write_text(kopf + system)
+        print(f"Geschrieben: {a.kontextdatei}", file=sys.stderr)
+        return 0
+
+    aufgabe = Path(a.eingabe).read_text() if a.eingabe else sys.stdin.read()
+    if not aufgabe.strip():
+        sys.exit("Keine Aufgabe (Datei angeben oder per stdin uebergeben).")
+
+    anfrage = {
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": aufgabe}],
+        **(profil.get("parameter") or {}),
+    }
+    req = urllib.request.Request(
+        a.url.rstrip("/") + "/v1/chat/completions",
+        data=json.dumps(anfrage).encode(), headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=1800) as r:
+            antwort = json.load(r)
+    except urllib.error.URLError as e:
+        sys.exit(f"Server {a.url} nicht erreichbar: {e}")
+
+    if a.json:
+        antwort["ki_lauf"] = {"profil": a.profil, "anweisungen": stand(wurzel)}
+        print(json.dumps(antwort, indent=2, ensure_ascii=False))
+    else:
+        print(antwort["choices"][0]["message"]["content"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

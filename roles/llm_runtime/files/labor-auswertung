@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Vergleichstabelle aller Messungen aus /ergebnisse.
+
+Aufruf:
+    labor-auswertung                         # alle Messungen
+    labor-auswertung --modell qwen4          # nur Modelle, die 'qwen4' enthalten
+    labor-auswertung --letzte                # je Container/Modell/Quant nur die neueste
+    labor-auswertung --csv > vergleich.csv
+    labor-auswertung --prometheus /var/lib/prometheus/node-exporter/llm_labor.prom
+"""
+
+import argparse
+import csv
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+
+def lade(ordner: Path) -> list[dict]:
+    daten = []
+    for f in sorted(ordner.glob("*.json")):
+        try:
+            d = json.loads(f.read_text())
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"Uebersprungen: {f.name} ({e})", file=sys.stderr)
+            continue
+        d["_werte"] = {m["test"]: m["tokens_s"] for m in d.get("messungen", [])}
+        daten.append(d)
+    return daten
+
+
+def testreihenfolge(tests: set[str]) -> list[str]:
+    def schluessel(t: str) -> tuple:
+        m = re.match(r"(pp|tg)(\d+)$", t)
+        return (0 if m and m[1] == "pp" else 1 if m else 2, int(m[2]) if m else 0, t)
+    return sorted(tests, key=schluessel)
+
+
+def nur_letzte(daten: list[dict]) -> list[dict]:
+    neueste: dict[tuple, dict] = {}
+    for d in daten:
+        k = (d.get("container"), d.get("modell"), d.get("quant"))
+        if k not in neueste or d.get("zeitpunkt", "") > neueste[k].get("zeitpunkt", ""):
+            neueste[k] = d
+    return list(neueste.values())
+
+
+def prom_label(s: str) -> str:
+    return str(s).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def schreibe_prometheus(daten: list[dict], ziel: str) -> None:
+    zeilen = ["# HELP llm_labor_tokens_per_second Letzte Messung je Container/Modell/Quant/Test",
+              "# TYPE llm_labor_tokens_per_second gauge"]
+    for d in nur_letzte(daten):
+        for test, wert in d["_werte"].items():
+            lab = ",".join(f'{k}="{prom_label(d.get(k, ""))}"'
+                           for k in ("container", "backend", "build", "modell", "quant"))
+            zeilen.append(f'llm_labor_tokens_per_second{{{lab},test="{test}"}} {wert}')
+    tmp = ziel + ".tmp"
+    Path(tmp).write_text("\n".join(zeilen) + "\n")
+    os.replace(tmp, ziel)        # atomar, damit node_exporter nie eine halbe Datei liest
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="Messungen des LLM-Labors vergleichen")
+    p.add_argument("ordner", nargs="?", default="/ergebnisse")
+    p.add_argument("--modell", help="nur Modelle, deren Name diesen Text enthaelt")
+    p.add_argument("--backend", help="nur dieses Backend")
+    p.add_argument("--letzte", action="store_true", help="je Container/Modell/Quant nur die neueste")
+    p.add_argument("--csv", action="store_true", help="CSV statt Tabelle")
+    p.add_argument("--prometheus", metavar="DATEI", help="Textfile fuer node_exporter schreiben")
+    a = p.parse_args()
+
+    daten = lade(Path(a.ordner))
+    if a.modell:
+        daten = [d for d in daten if a.modell in d.get("modell", "")]
+    if a.backend:
+        daten = [d for d in daten if d.get("backend") == a.backend]
+    if a.prometheus:
+        schreibe_prometheus(daten, a.prometheus)
+    if a.letzte:
+        daten = nur_letzte(daten)
+    if not daten:
+        print("Keine Messungen gefunden.", file=sys.stderr)
+        return 1
+
+    daten.sort(key=lambda d: (d.get("modell", ""), d.get("quant", ""), d.get("backend", ""),
+                              d.get("zeitpunkt", "")))
+    tests = testreihenfolge({t for d in daten for t in d["_werte"]})
+    kopf = ["Datum", "Container", "Backend", "Build", "Modell", "Quant"] + tests + ["Temp °C", "Notiz"]
+    zeilen = [[d.get("zeitpunkt", "")[:16].replace("T", " "), d.get("container", ""),
+               d.get("backend", ""), d.get("build", "")[:7], d.get("modell", ""), d.get("quant", "")]
+              + [f"{d['_werte'][t]:.1f}" if t in d["_werte"] else "" for t in tests]
+              + [f"{d['temperatur_max']:.0f}" if d.get("temperatur_max") is not None else "",
+                 d.get("notiz", "")]
+              for d in daten]
+
+    if a.csv:
+        w = csv.writer(sys.stdout)
+        w.writerow(kopf)
+        w.writerows(zeilen)
+        return 0
+
+    breite = [max(len(str(x)) for x in spalte) for spalte in zip(kopf, *zeilen, strict=True)]
+    rechts = {i for i, h in enumerate(kopf) if h in tests or h == "Temp °C"}
+    def fmt(z: list) -> str:
+        return "  ".join(str(x).rjust(b) if i in rechts else str(x).ljust(b)
+                         for i, (x, b) in enumerate(zip(z, breite, strict=True))).rstrip()
+    print(fmt(kopf))
+    print("  ".join("-" * b for b in breite))
+    for z in zeilen:
+        print(fmt(z))
+    print("\nWerte in Tokens/s (Mittelwert der Wiederholungen von llama-bench).")
+    print("pp = Prompt einlesen, tg = Text erzeugen.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

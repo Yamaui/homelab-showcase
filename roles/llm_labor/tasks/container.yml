@@ -1,0 +1,68 @@
+---
+# Wird je Gast der Gruppe llm_labor ausgefuehrt (llm_labor_gast = Inventarname).
+# Traegt die drei Mounts und die GPU-Geraete ein und startet den LXC nur neu,
+# wenn sich daran etwas geaendert hat.
+
+- name: "Werte bestimmen - {{ llm_labor_gast }}"
+  ansible.builtin.set_fact:
+    llm_labor_ctid: "{{ hostvars[llm_labor_gast].proxmox_vmid }}"
+    llm_labor_backend: "{{ hostvars[llm_labor_gast].llm_runtime_backend | default('vulkan') }}"
+
+- name: "Sollzustand - {{ llm_labor_gast }}"
+  ansible.builtin.set_fact:
+    llm_labor_soll:
+      mp0: "{{ llm_labor_root }}/modelle,mp=/modelle,ro=1"
+      mp1: "{{ llm_labor_root }}/ergebnisse,mp=/ergebnisse"
+      mp2: "{{ llm_labor_root }}/anweisungen,mp=/anweisungen,ro=1"
+    llm_labor_soll_dev: "{{ llm_labor_geraete[llm_labor_backend] }}"
+
+- name: "Aktuelle Konfiguration lesen - {{ llm_labor_gast }}"
+  ansible.builtin.command:
+    cmd: pct config {{ llm_labor_ctid }}
+  register: llm_labor_cfg
+  changed_when: false
+  failed_when: false
+
+- name: "LXC fehlt auf diesem Node - {{ llm_labor_gast }}"
+  ansible.builtin.debug:
+    msg: "CT {{ llm_labor_ctid }} gibt es auf {{ inventory_hostname }} nicht - erst in Proxmox anlegen, dann erneut ausrollen."
+  when: llm_labor_cfg.rc != 0
+
+- name: "Abweichungen ermitteln - {{ llm_labor_gast }}"
+  ansible.builtin.set_fact:
+    llm_labor_args: >-
+      {%- set ns = namespace(a=[]) -%}
+      {%- for k, v in llm_labor_soll.items() -%}
+        {%- if (k ~ ': ' ~ v) not in llm_labor_cfg.stdout_lines -%}{%- set ns.a = ns.a + ['--' ~ k, v] -%}{%- endif -%}
+      {%- endfor -%}
+      {%- for d in llm_labor_soll_dev -%}
+        {%- set k = 'dev' ~ loop.index0 -%}
+        {%- set v = d ~ ',mode=0666' -%}
+        {%- if (k ~ ': ' ~ v) not in llm_labor_cfg.stdout_lines -%}{%- set ns.a = ns.a + ['--' ~ k, v] -%}{%- endif -%}
+      {%- endfor -%}
+      {{ ns.a }}
+  when: llm_labor_cfg.rc == 0
+
+- name: "Mounts und Geraete setzen - {{ llm_labor_gast }}"
+  ansible.builtin.command:
+    argv: "{{ ['pct', 'set', llm_labor_ctid | string] + llm_labor_args }}"
+  when:
+    - llm_labor_cfg.rc == 0
+    - llm_labor_args | length > 0
+  changed_when: true
+  register: llm_labor_gesetzt
+
+- name: "Laeuft der LXC? - {{ llm_labor_gast }}"  # noqa: no-handler (nur lesend, gehoert zum Neustart)
+  ansible.builtin.command:
+    cmd: pct status {{ llm_labor_ctid }}
+  register: llm_labor_status
+  changed_when: false
+  when: llm_labor_gesetzt is changed
+
+- name: "Neu starten, damit Mounts und Geraete wirken - {{ llm_labor_gast }}"  # noqa: no-handler (Neustart je Gast in der Schleife)
+  ansible.builtin.command:
+    cmd: pct reboot {{ llm_labor_ctid }}
+  changed_when: true
+  when:
+    - llm_labor_gesetzt is changed
+    - "'running' in llm_labor_status.stdout"

@@ -1,0 +1,22 @@
+# Verwaltet von Ansible (Rolle llm_runtime_runtime)
+[Unit]
+Description=llama.cpp Server ({{ llm_runtime_backend }}, {{ llm_runtime_server_modell | dirname }})
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=llm
+Group=llm
+ExecStart={{ llm_runtime_basis }}/aktuell/bin/llama-server --host 0.0.0.0 --port {{ llm_runtime_server_port }} -m /modelle/{{ llm_runtime_server_modell }} -c {{ llm_runtime_server_kontext }} -ngl 999 {{ llm_runtime_server_args | map('quote') | join(' ') }}
+Restart=on-failure
+RestartSec=10
+# Laden grosser Modelle dauert
+TimeoutStartSec=600
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/modelle /anweisungen
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

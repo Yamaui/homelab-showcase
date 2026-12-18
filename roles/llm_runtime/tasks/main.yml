@@ -1,0 +1,68 @@
+---
+- name: Stand von llama.cpp ist gesetzt
+  ansible.builtin.assert:
+    that: llm_runtime_build_ref | length > 0
+    fail_msg: >-
+      llm_runtime_build_ref fehlt in host_vars/{{ inventory_hostname }}.yml -
+      aktuellen Tag von https://github.com/ggml-org/llama.cpp/releases eintragen (z. B. b7xxx).
+    quiet: true
+
+- name: Pakete fuer den Build
+  ansible.builtin.apt:
+    name:
+      - git
+      - build-essential
+      - cmake
+      - ninja-build
+      - pkg-config
+      - libcurl4-openssl-dev
+      - libssl-dev
+      - python3-yaml
+    state: present
+
+- name: Vulkan-Pakete
+  ansible.builtin.apt:
+    name:
+      - libvulkan-dev
+      - glslc
+      - spirv-headers
+      - mesa-vulkan-drivers
+      - vulkan-tools
+    state: present
+  when: llm_runtime_backend == 'vulkan'
+
+- name: ROCm
+  ansible.builtin.include_tasks: rocm.yml
+  when: llm_runtime_backend in ['rocm', 'fork']
+
+- name: Benutzer fuer den Dienst
+  ansible.builtin.user:
+    name: llm
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ llm_runtime_basis }}"
+    create_home: false
+
+- name: Build von llama.cpp
+  ansible.builtin.include_tasks: build.yml
+
+- name: Konfiguration fuer die Skripte
+  ansible.builtin.template:
+    src: llm-labor.conf.j2
+    dest: /etc/llm-labor.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Skripte
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [labor-messen, ki-lauf, labor-auswertung]
+
+- name: Dienst llama-server
+  ansible.builtin.include_tasks: server.yml
+  when: llm_runtime_server | bool

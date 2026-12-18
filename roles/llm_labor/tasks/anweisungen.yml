@@ -1,0 +1,67 @@
+---
+# Spiegelt files/llm-anweisungen nach {{ llm_labor_root }}/anweisungen.
+# Dateien, die im Repo geloescht wurden, verschwinden auch auf dem Host.
+
+- name: Anweisungen - Dateien im Repo ermitteln
+  ansible.builtin.set_fact:
+    llm_labor_anw_dateien: "{{ llm_labor_anw_baum | selectattr('state', 'eq', 'file') | list }}"
+    llm_labor_anw_ordner: "{{ llm_labor_anw_baum | selectattr('state', 'eq', 'directory') | list }}"
+  vars:
+    llm_labor_anw_baum: "{{ lookup('community.general.filetree', llm_labor_anweisungen_quelle, wantlist=True) }}"
+
+- name: Anweisungen - Ordner anlegen
+  ansible.builtin.file:
+    path: "{{ llm_labor_root }}/anweisungen/{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ llm_labor_anw_ordner }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Anweisungen - Dateien kopieren
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ llm_labor_root }}/anweisungen/{{ item.path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ llm_labor_anw_dateien }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Anweisungen - vorhandene Dateien auf dem Host
+  ansible.builtin.find:
+    paths: "{{ llm_labor_root }}/anweisungen"
+    recurse: true
+    hidden: true
+  register: llm_labor_anw_vorhanden
+
+- name: Anweisungen - im Repo geloeschte Dateien entfernen
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ llm_labor_anw_vorhanden.files | map(attribute='path')
+       | map('regex_replace', '^' ~ (llm_labor_root ~ '/anweisungen/') | regex_escape, '')
+       | reject('in', llm_labor_anw_dateien | map(attribute='path') | list + ['.version'])
+       | map('regex_replace', '^', llm_labor_root ~ '/anweisungen/') | list }}
+
+- name: Anweisungen - Git-Stand des Repos ermitteln  # noqa: command-instead-of-module
+  ansible.builtin.command:
+    cmd: git -C "{{ inventory_dir }}/.." rev-parse --short HEAD
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+  failed_when: false
+  register: llm_labor_anw_git
+
+- name: Anweisungen - Stand festhalten (.version)
+  ansible.builtin.copy:
+    dest: "{{ llm_labor_root }}/anweisungen/.version"
+    content: "{{ (llm_labor_anw_git.stdout | default('') | trim) or 'unbekannt' }}\n"
+    owner: root
+    group: root
+    mode: "0644"

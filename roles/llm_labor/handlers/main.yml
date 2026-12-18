@@ -1,0 +1,10 @@
+---
+- name: Initramfs neu bauen
+  ansible.builtin.command:
+    cmd: update-initramfs -u -k all
+  changed_when: true
+  notify: Hinweis Neustart
+
+- name: Hinweis Neustart
+  ansible.builtin.debug:
+    msg: "GTT-Grenze geaendert - wirkt erst nach einem Neustart von {{ inventory_hostname }}."

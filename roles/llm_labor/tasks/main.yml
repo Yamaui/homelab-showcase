@@ -1,0 +1,81 @@
+---
+# ------------------------------------------------------------------ Ablage
+- name: ZFS-Datasets anlegen
+  community.general.zfs:
+    name: "{{ llm_labor_zfs_parent }}/llm-{{ item.name }}"
+    state: present
+    extra_zfs_properties:
+      mountpoint: "{{ llm_labor_root }}/{{ item.name }}"
+      recordsize: "{{ item.recordsize }}"
+  loop: "{{ llm_labor_datasets }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Modelle und Anweisungen gehoeren root (in den LXCs nur lesbar)
+  ansible.builtin.file:
+    path: "{{ llm_labor_root }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [modelle, anweisungen]
+
+- name: Ergebnisse gehoeren root der LXCs (dort schreibbar)
+  ansible.builtin.file:
+    path: "{{ llm_labor_root }}/ergebnisse"
+    state: directory
+    owner: "{{ llm_labor_lxc_root_uid }}"
+    group: "{{ llm_labor_lxc_root_uid }}"
+    mode: "0775"
+
+- name: Beschreibung der Modellablage
+  ansible.builtin.template:
+    src: LIESMICH-modelle.md.j2
+    dest: "{{ llm_labor_root }}/modelle/LIESMICH.md"
+    owner: root
+    group: root
+    mode: "0644"
+
+# ------------------------------------------------------------------ GPU-Speicher
+- name: GTT-Grenze fuer die iGPU setzen (ttm)
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/llm-ttm.conf
+    content: |
+      # Verwaltet von Ansible (Rolle llm_labor)
+      # {{ llm_labor_ttm_pages }} Seiten a 4 KiB = ca. {{ (llm_labor_ttm_pages * 4 / 1024 / 1024) | round(0) | int }} GiB fuer die iGPU
+      options ttm pages_limit={{ llm_labor_ttm_pages }} page_pool_size={{ llm_labor_ttm_pages }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Initramfs neu bauen
+
+# ------------------------------------------------------------------ Anweisungen
+- name: Anweisungen ausrollen
+  ansible.builtin.include_tasks: anweisungen.yml
+
+# ------------------------------------------------------------------ Container
+- name: Mounts und GPU-Geraete in die LXCs eintragen
+  ansible.builtin.include_tasks: container.yml
+  loop: "{{ groups[llm_labor_gruppe] | default([]) }}"
+  loop_control:
+    loop_var: llm_labor_gast
+
+# ------------------------------------------------------------------ Download-Werkzeug
+- name: Python-venv fuer Hugging Face
+  ansible.builtin.apt:
+    name: [python3-venv]
+    state: present
+
+- name: Python-Paket huggingface_hub im venv
+  ansible.builtin.pip:
+    name: huggingface_hub
+    virtualenv: /opt/llm-hf
+    virtualenv_command: python3 -m venv
+
+- name: Skript modell-laden
+  ansible.builtin.copy:
+    src: modell-laden
+    dest: /usr/local/sbin/modell-laden
+    owner: root
+    group: root
+    mode: "0755"
