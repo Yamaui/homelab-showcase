@@ -23,6 +23,10 @@ TimeoutStopSec=30
 Restart=on-failure
 RestartSec=15
 LimitNOFILE=65536
+{% if gmod_coredump_enabled %}
+# Speicherabbild bei Absturz (systemd-coredump, coredumpctl list srcds)
+LimitCORE=infinity
+{% endif %}
 
 [Install]
 WantedBy=multi-user.target

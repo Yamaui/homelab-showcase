@@ -81,6 +81,20 @@ gmod_ttt_convars:
 # Taeglich: Server stoppen, per steamcmd aktualisieren, starten (Workshop laedt beim Start neu)
 gmod_update_calendar: "*-*-* 05:00:00"
 
+# ------------------------------------------------------------------ Wachhund
+# Fragt srcds per A2S ab und startet gmod neu, wenn es mehrmals hintereinander
+# nicht antwortet (z. B. nach "double free or corruption": Prozess haengt, ist aber "running").
+gmod_watchdog_enabled: true
+gmod_watchdog_interval: 2min
+gmod_watchdog_max_fails: 3                       # 3 x 2 min = Neustart nach ca. 6 min
+gmod_watchdog_grace_s: 600                       # nach dem Start 10 min Ruhe (Workshop-Downloads)
+gmod_watchdog_keep_logs: 10                      # gesicherte Konsolen in /var/log/gmod-watchdog
+
+# ------------------------------------------------------------------ Speicherabbilder
+gmod_coredump_enabled: true
+gmod_coredump_max_size: 4G                       # groesstes einzelnes Abbild
+gmod_coredump_max_use: 6G                        # alle Abbilder zusammen (/var/lib/systemd/coredump)
+
 # ------------------------------------------------------------------ Uebernahme alter Daten
 # Ordner auf dem Controller mit data/ulib, data/ulx und cfg/server.vdf.
 # Wird nur kopiert, wenn die Datei auf dem Server noch NICHT existiert.

@@ -1,0 +1,15 @@
+# Verwaltet durch Ansible (Rolle gmod)
+[Unit]
+Description=Garry's Mod: Wachhund (A2S-Abfrage, Neustart bei Haenger)
+After=gmod.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gmod-watchdog
+StateDirectory=gmod-watchdog
+LogsDirectory=gmod-watchdog
+TimeoutStartSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict

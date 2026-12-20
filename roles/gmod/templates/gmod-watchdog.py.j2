@@ -1,0 +1,112 @@
+#!/usr/bin/python3
+# Verwaltet durch Ansible (Rolle gmod)
+# Wachhund: fragt srcds per A2S (wie der Steam-Serverbrowser) ab. Antwortet der Server
+# {{ gmod_watchdog_max_fails }}-mal hintereinander nicht, wird gmod neu gestartet.
+# Hintergrund: Bei einem Speicherfehler kann srcds haengen bleiben, ohne sich zu beenden.
+# systemd sieht dann "running" und Restart=on-failure greift nicht.
+import pathlib
+import socket
+import subprocess
+import sys
+import time
+
+HOST = "{{ gmod_bind_ip }}"
+PORT = {{ gmod_port }}
+MAX_FAILS = {{ gmod_watchdog_max_fails }}
+GRACE_S = {{ gmod_watchdog_grace_s }}          # Schonfrist nach dem Start (Workshop-Downloads)
+STATE = pathlib.Path("/var/lib/gmod-watchdog/fehlversuche")
+LOGDIR = pathlib.Path("/var/log/gmod-watchdog")
+QUERY = b"\xff\xff\xff\xffTSource Engine Query\x00"
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)                     # landet im Journal (gmod-watchdog.service)
+
+
+def systemctl(*args: str) -> str:
+    r = subprocess.run(["systemctl", *args], capture_output=True, text=True)
+    return r.stdout.strip()
+
+
+def a2s_ok() -> bool:
+    """True, wenn srcds auf A2S_INFO antwortet (mit Challenge-Runde)."""
+    for _ in range(2):                         # ein verlorenes UDP-Paket ist kein Ausfall
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(5)
+        try:
+            s.sendto(QUERY, (HOST, PORT))
+            d = s.recv(1400)
+            if len(d) >= 9 and d[4] == 0x41:   # Challenge -> Anfrage wiederholen
+                s.sendto(QUERY + d[5:9], (HOST, PORT))
+                d = s.recv(1400)
+            if len(d) >= 5 and d[4] == 0x49:   # 'I' = Server-Info
+                return True
+        except OSError:
+            pass
+        finally:
+            s.close()
+    return False
+
+
+def seconds_active() -> float:
+    """Sekunden seit dem letzten Start von gmod (monotone Uhr)."""
+    v = systemctl("show", "-P", "ActiveEnterTimestampMonotonic", "gmod")
+    try:
+        return time.monotonic() - int(v) / 1e6
+    except ValueError:
+        return 0.0
+
+
+def read_fails() -> int:
+    try:
+        return int(STATE.read_text())
+    except (OSError, ValueError):
+        return 0
+
+
+def write_fails(n: int) -> None:
+    STATE.write_text(str(n))
+
+
+def main() -> int:
+    # Absichtlich gestoppt, Update laeuft oder gerade erst gestartet: nichts tun.
+    if systemctl("is-active", "gmod") != "active":
+        write_fails(0)
+        return 0
+    if systemctl("is-active", "gmod-update.service") in ("active", "activating"):
+        return 0
+    if seconds_active() < GRACE_S:
+        write_fails(0)
+        return 0
+
+    if a2s_ok():
+        if read_fails():
+            log("Server antwortet wieder.")
+        write_fails(0)
+        return 0
+
+    fails = read_fails() + 1
+    write_fails(fails)
+    log(f"Keine A2S-Antwort von {HOST}:{PORT} ({fails}/{MAX_FAILS}).")
+    if fails < MAX_FAILS:
+        return 0
+
+    # Letzte Konsolenzeilen sichern, damit die Ursache spaeter nachvollziehbar ist.
+    stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+    LOGDIR.mkdir(parents=True, exist_ok=True)
+    journal = subprocess.run(
+        ["journalctl", "-u", "gmod", "-n", "300", "--no-pager", "-o", "short-iso"],
+        capture_output=True, text=True).stdout
+    (LOGDIR / f"haenger_{stamp}.log").write_text(journal)
+    for alt in sorted(LOGDIR.glob("haenger_*.log"))[:-{{ gmod_watchdog_keep_logs }}]:
+        alt.unlink()                           # nur die letzten Haenger behalten
+
+    log(f"Server haengt - Neustart. Konsole gesichert: {LOGDIR}/haenger_{stamp}.log")
+    write_fails(0)
+    # restart: SIGINT, nach TimeoutStopSec (30 s) SIGKILL - greift auch bei haengendem Prozess
+    subprocess.run(["systemctl", "restart", "--no-block", "gmod"], check=False)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

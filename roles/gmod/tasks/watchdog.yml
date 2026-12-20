@@ -1,0 +1,51 @@
+---
+# Wachhund gegen Haenger (srcds laeuft, antwortet aber nicht mehr) und
+# Speicherabbilder bei Abstuerzen, damit die Ursache zuzuordnen ist.
+- name: Speicherabbilder (systemd-coredump)
+  ansible.builtin.apt:
+    name: systemd-coredump
+    state: present
+  when: gmod_coredump_enabled
+
+- name: Ordner fuer coredump-Einstellungen
+  ansible.builtin.file:
+    path: /etc/systemd/coredump.conf.d
+    state: directory
+    mode: "0755"
+  when: gmod_coredump_enabled
+
+- name: Grenzen fuer Speicherabbilder
+  ansible.builtin.template:
+    src: coredump-gmod.conf.j2
+    dest: /etc/systemd/coredump.conf.d/gmod.conf
+    mode: "0644"
+  when: gmod_coredump_enabled
+
+- name: Wachhund-Skript
+  ansible.builtin.template:
+    src: gmod-watchdog.py.j2
+    dest: /usr/local/sbin/gmod-watchdog
+    mode: "0755"
+  when: gmod_watchdog_enabled
+
+- name: Wachhund-Dienst und -Timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - gmod-watchdog.service
+    - gmod-watchdog.timer
+  notify: systemd neu laden
+  when: gmod_watchdog_enabled
+
+- name: Handler jetzt ausfuehren (daemon-reload vor dem Timer)
+  ansible.builtin.meta: flush_handlers
+
+- name: Wachhund-Timer an/aus
+  ansible.builtin.service:
+    name: gmod-watchdog.timer
+    state: "{{ 'started' if gmod_watchdog_enabled else 'stopped' }}"
+    enabled: "{{ gmod_watchdog_enabled }}"
+  when: not ansible_check_mode
+  failed_when: false

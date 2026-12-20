@@ -17,3 +17,6 @@
 
 - name: Dienst und Update-Timer
   ansible.builtin.include_tasks: service.yml
+
+- name: Wachhund und Speicherabbilder
+  ansible.builtin.include_tasks: watchdog.yml

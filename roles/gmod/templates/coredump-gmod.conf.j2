@@ -1,0 +1,8 @@
+# Verwaltet durch Ansible (Rolle gmod)
+# Speicherabbilder bei Abstuerzen (srcds ~1-2 GB im RAM, komprimiert deutlich kleiner)
+[Coredump]
+Storage=external
+Compress=yes
+ExternalSizeMax={{ gmod_coredump_max_size }}
+ProcessSizeMax={{ gmod_coredump_max_size }}
+MaxUse={{ gmod_coredump_max_use }}

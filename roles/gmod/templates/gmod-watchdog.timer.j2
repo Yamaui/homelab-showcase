@@ -1,0 +1,11 @@
+# Verwaltet durch Ansible (Rolle gmod)
+[Unit]
+Description=Garry's Mod: Wachhund alle {{ gmod_watchdog_interval }}
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec={{ gmod_watchdog_interval }}
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
