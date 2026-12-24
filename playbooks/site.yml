@@ -164,3 +164,9 @@
   become: true
   tags: [proxy]
   roles: [intern_proxy]
+
+- name: Clavis (Server-Seite)
+  hosts: all
+  become: true
+  tags: [clavis]
+  roles: [clavis_client]
