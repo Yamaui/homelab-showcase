@@ -1,7 +1,7 @@
 # Infrastruktur
 
 > Automatisch erzeugt aus dem Ansible-Inventar (`scripts/infrastruktur.py`) – nicht von Hand ändern.
-> Stand: 2026-12-24 · a2e5f47
+> Stand: 2026-12-24 · ae84072
 
 | Nodes | Gäste | davon VMs | davon LXCs | von außen erreichbar | Fähigkeiten im Einsatz |
 |---|---|---|---|---|---|
