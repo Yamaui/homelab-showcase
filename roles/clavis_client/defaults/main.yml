@@ -1,0 +1,3 @@
+---
+# true = Dateien einrichten, false = wieder entfernen
+clavis_client_enabled: true

@@ -1,0 +1,29 @@
+---
+# Server-Seite von Clavis (T-302): Befehl `dl` und Meldung des Verzeichnisses (OSC 7).
+# Kein Dienst, kein Port, keine Aenderung an sshd: Debian nimmt LC_* schon an (AcceptEnv).
+- name: Befehl dl
+  ansible.builtin.copy:
+    src: dl
+    dest: /usr/local/bin/dl
+    owner: root
+    group: root
+    mode: "0755"
+  when: clavis_client_enabled | bool
+
+- name: Verzeichnis an Clavis melden (OSC 7)
+  ansible.builtin.copy:
+    src: clavis.sh
+    dest: /etc/profile.d/clavis.sh
+    owner: root
+    group: root
+    mode: "0644"
+  when: clavis_client_enabled | bool
+
+- name: Dateien entfernen
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/local/bin/dl
+    - /etc/profile.d/clavis.sh
+  when: not (clavis_client_enabled | bool)

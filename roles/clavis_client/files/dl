@@ -1,0 +1,40 @@
+#!/bin/sh
+# dl - schickt Dateien oder Ordner an Clavis (Download-Ordner auf dem PC)
+# Verwaltet durch Ansible (Rolle clavis_client)
+#
+# Das Skript uebertraegt selbst nichts. Es bittet Clavis mit einer unsichtbaren
+# Steuerfolge, die Datei ueber SFTP zu holen - mit den Rechten des angemeldeten Benutzers.
+
+if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+    echo "Aufruf: dl <datei|ordner> ..."
+    [ $# -gt 0 ]
+    exit $?
+fi
+if [ ! -t 1 ]; then
+    echo "dl: nur direkt im Terminal nutzbar (Ausgabe ist umgeleitet)" >&2
+    exit 1
+fi
+if [ -n "${TMUX:-}" ] || [ -n "${STY:-}" ]; then
+    echo "dl: geht nicht innerhalb von tmux oder screen, bitte in einem eigenen Tab aufrufen" >&2
+    exit 1
+fi
+
+b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+
+rc=0
+host=$(b64 "$(uname -n)")
+for f in "$@"; do
+    if [ ! -e "$f" ]; then
+        echo "dl: $f: nicht gefunden" >&2
+        rc=1
+        continue
+    fi
+    if [ ! -r "$f" ]; then
+        echo "dl: $f: keine Leserechte" >&2
+        rc=1
+        continue
+    fi
+    path=$(realpath -- "$f") || { rc=1; continue; }
+    printf '\033]7717;dl;%s;%s;%s\007' "${LC_CLAVIS:-}" "$host" "$(b64 "$path")"
+done
+exit $rc
